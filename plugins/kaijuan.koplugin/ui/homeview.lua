@@ -3,6 +3,7 @@ local Settings = require("kaijuan.settings.settings")
 local Sources = require("kaijuan.api.sources")
 local Libraries = require("kaijuan.api.libraries")
 local StringUtil = require("kaijuan.util.stringutil")
+local Updater = require("kaijuan.util.updater")
 local GuideView = require("kaijuan.ui.guideview")
 local SearchDialog = require("kaijuan.ui.searchdialog")
 local BrowserView = require("kaijuan.ui.browserview")
@@ -142,6 +143,8 @@ local function buildShelfCard(deps, width, entry, show_parent, on_open)
     local info = UIKit.getSourceInfo(entry.id, entry.source)
     return UIKit.createActionCard(deps, {
         width = width,
+        pad_v = sc(6),
+        btn_height = sc(40),
         btn_min_width = sc(104),
         btn_ratio = 0.26,
         btn_text = "前往逛逛",
@@ -168,12 +171,11 @@ local function buildShelfCard(deps, width, entry, show_parent, on_open)
                     max_width = left_w,
                 },
                 deps.VerticalSpan:new { width = sc(2) },
-                deps.TextBoxWidget:new {
+                deps.TextWidget:new {
                     text = info.summary,
-                    face = deps.getFace(16, false),
+                    face = deps.getFace(15, false),
                     fgcolor = deps.Blitbuffer.COLOR_BLACK,
-                    width = left_w,
-                    alignment = "left",
+                    max_width = left_w,
                 },
             }
         end,
@@ -266,6 +268,103 @@ local function buildHomeViewClass(deps)
         })
     end
 
+    function View:checkForUpdate()
+        return UIKit.runAsyncTask(deps, {
+            message = "正在檢查開卷書房最新版本…",
+            require_online = true,
+            work = function()
+                return Updater.check()
+            end,
+            on_done = function(completed, info, err)
+                if not completed then
+                    return
+                end
+                if not info then
+                    deps.UIManager:show(deps.InfoMessage:new {
+                        text = "檢查更新失敗：\n" .. UIKit.friendlyError(err),
+                    })
+                    return
+                end
+                if not info.has_update then
+                    deps.UIManager:show(deps.InfoMessage:new {
+                        text = string.format("目前已是最新版本（v%s）！", info.current_version),
+                        timeout = 3,
+                    })
+                    return
+                end
+                local lines = {
+                    string.format("發現新版本：v%s（目前 v%s）", info.version, info.current_version),
+                }
+                if info.notes and info.notes ~= "" then
+                    table.insert(lines, "\n" .. info.notes)
+                end
+                if info.zip_size_bytes and info.zip_size_bytes > 0 then
+                    table.insert(
+                        lines,
+                        string.format("\n安裝包大小：約 %d KB", math.ceil(info.zip_size_bytes / 1024))
+                    )
+                end
+                table.insert(lines, "\n請至以下頁面下載更新：\n" .. Updater.RELEASES_URL)
+                deps.UIManager:show(deps.InfoMessage:new {
+                    text = table.concat(lines, ""),
+                })
+            end,
+        })
+    end
+
+    function View:openOverflowMenu()
+        local items = {
+            {
+                id = "guide",
+                icon = "info",
+                text = "使用說明",
+                callback = function()
+                    GuideView.show()
+                end,
+            },
+            {
+                id = "settings",
+                icon = "appbar.settings",
+                text = "書房設定",
+                callback = function()
+                    SettingsDialog.show(function()
+                        self:refresh()
+                    end)
+                end,
+            },
+        }
+        local recent = Settings:getRecentDownloads()
+        if #recent > 0 then
+            table.insert(items, {
+                id = "recent",
+                icon = "appbar.filebrowser",
+                text = string.format("最近下載（%d 本）", #recent),
+                callback = function()
+                    HomeView.showRecentDownloads(self.on_open_book, function()
+                        self:refresh()
+                    end)
+                end,
+            })
+        end
+        table.insert(items, {
+            id = "check_update",
+            icon = "appbar.rotation",
+            text = "檢查外掛更新",
+            callback = function()
+                self:checkForUpdate()
+            end,
+        })
+        table.insert(items, {
+            id = "exit",
+            icon = "close",
+            text = "關閉開卷書房",
+            callback = function()
+                UIKit.closeAllScreens(deps)
+            end,
+        })
+        return UIKit.showAnchoredMenu(deps, { items = items })
+    end
+
     function View:buildWelcomeBanner(content_w)
         if Settings:isWelcomeSeen() then
             return nil
@@ -275,7 +374,7 @@ local function buildHomeViewClass(deps)
         local pad_h = sc(10)
         local text_w = math.max(sc(140), content_w - (pad_h * 2) - btn_w - sc(10) - sc(2))
         local tip = deps.TextBoxWidget:new {
-            text = "新手上路：直接點下方書名試搜，或點右上角「說明」看 3 步驟教學！",
+            text = "新手上路：直接點下方書名試搜，或點右上角選單看 3 步驟「使用說明」！",
             face = deps.getFace(17, false),
             fgcolor = deps.Blitbuffer.COLOR_BLACK,
             width = text_w,
@@ -516,7 +615,7 @@ local function buildHomeViewClass(deps)
 
     function View:buildBrowseTab(content_w, full_body_h, paged_body_h, browsable)
         local sc = deps.sc
-        local card_gap = sc(8)
+        local card_gap = sc(6)
         local noop = function() end
 
         local per_page = 1
@@ -582,7 +681,7 @@ local function buildHomeViewClass(deps)
                 content_w = content_w,
                 title = "尚未新增私人書庫",
                 body = "如果你平常有用 Calibre、Calibre-Web、Kavita 或 Komga 整理電子書，"
-                    .. "可以把 OPDS 網址加進來，直接在中文書城逛書庫與下載。",
+                    .. "可以把 OPDS 網址加進來，直接在開卷書房逛書庫與下載。",
                 top_span = sc(16),
                 padding = sc(22),
                 show_parent = self,
@@ -701,31 +800,19 @@ local function buildHomeViewClass(deps)
 
         local header_block = UIKit.createHeader(deps, {
             content_w = content_w,
-            title = "中文書城",
+            title = "開卷書房",
             subtitle = string.format("免費合法中文書 · 已啟用 %d 個書源", enabled_count),
             show_parent = self,
             right_buttons = {
                 {
-                    text = "說明",
-                    width = sc(72),
+                    icon = "appbar.menu",
+                    fallback_text = "☰",
+                    width = sc(48),
+                    height = sc(44),
+                    icon_size = sc(28),
+                    bordersize = 0,
                     callback = function()
-                        GuideView.show()
-                    end,
-                },
-                {
-                    text = "設定",
-                    width = sc(72),
-                    callback = function()
-                        SettingsDialog.show(function()
-                            self:refresh()
-                        end)
-                    end,
-                },
-                {
-                    text = "關閉",
-                    width = sc(72),
-                    callback = function()
-                        self:onClose()
+                        self:openOverflowMenu()
                     end,
                 },
             },
@@ -797,6 +884,7 @@ end
 function HomeView.show(on_open_book, opts)
     opts = opts or {}
     local deps = UIKit.loadDeps()
+    UIKit.closeAllScreens(deps)
     local View = buildHomeViewClass(deps)
     local view = View:new {
         tab = opts.initial_tab or "search",

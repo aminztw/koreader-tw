@@ -21,7 +21,7 @@ describe("KaiJuan built-in plugin #kaijuan", function()
         assert.is_true(found, "kaijuan must be discovered by PluginLoader")
 
         local meta = dofile(plugin_dir .. "/_meta.lua")
-        assert.equals("中文書城", meta.fullname)
+        assert.equals("開卷書房", meta.fullname)
         assert.truthy(type(meta.version) == "string" and meta.version ~= "")
     end)
 
@@ -71,7 +71,7 @@ describe("KaiJuan built-in plugin #kaijuan", function()
         plugin:onDispatcherRegisterActions()
 
         assert.truthy(menu_items.kaijuan)
-        assert.equals("中文書城", menu_items.kaijuan.text)
+        assert.equals("開卷書房", menu_items.kaijuan.text)
         assert.equals("search", menu_items.kaijuan.sorting_hint)
         assert.equals("function", type(menu_items.kaijuan.callback))
         assert.equals("kaijuan", fm_order.search[1])
@@ -90,6 +90,8 @@ describe("KaiJuan built-in plugin #kaijuan", function()
         for _, id in ipairs(ids) do
             id_set[id] = true
         end
+        assert.equals("datagov", ids[1])
+        assert.is_true(id_set.datagov)
         assert.is_true(id_set.epubtw)
         assert.is_true(id_set.wikisource)
         assert.is_true(id_set.gutenberg)

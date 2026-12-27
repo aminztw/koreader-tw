@@ -4,7 +4,8 @@
 
 ## 尚未發佈（開發測試版）
 
-- 內建中文書城外掛 `kaijuan.koplugin`（同步自 [aminztw/kaijuan.koplugin](https://github.com/aminztw/kaijuan.koplugin) `v0.1.0`）：可從「搜尋 → 中文書城」連 Wi-Fi 搜尋、逛書架與下載寶島書庫（epub.tw）、維基文庫、古騰堡中文書庫與公開數位圖書館等四大合法免費中文書源，也支援連接自家 Calibre／Calibre-Web／Kavita／Komga 私人 OPDS 書庫、繁簡雙向自動搜尋、已下載標記、空間預檢、點螢幕取消下載與最近下載續讀；同步補齊同步腳本、自動同步工作流程、單元測試與說明文件。
+- 內建開卷書房外掛 `kaijuan.koplugin`（同步自 [aminztw/kaijuan.koplugin](https://github.com/aminztw/kaijuan.koplugin) `v1.1.0`）：可從「搜尋 → 開卷書房」連 Wi-Fi 搜尋、逛書架與下載臺灣政府書庫（`data.gov.tw`／`data.boch.gov.tw` 政府出版品、博物館特展與全臺古蹟文資導覽，含長書單子分類、電子紙免打字快篩與 7 大探索主題）、寶島書庫（epub.tw）、維基文庫、古騰堡中文書庫與公開數位圖書館等五大免費合法中文書源，也支援連接自家 Calibre／Calibre-Web／Kavita／Komga 私人 OPDS 書庫、繁簡雙向自動搜尋與書架本地過濾、依高度動態分頁排版、已下載標記、空間預檢、點螢幕取消下載、Kobo 無 `curl` 相容、最近下載續讀與外掛版本檢查；同步補齊同步腳本、自動同步工作流程、單元測試與說明文件。
+- 同步內建繁中字型管理外掛至 `tcfontman.koplugin` `v1.0.1`：於 Kobo 共用模式新增 TTF／OTF 英文家族名稱解析（`readFontFamilyName`），並在安裝完成訊息、納入既有字型提示與詳情頁顯示 Kobo 原生「Aa 字型」選單英文名稱。
 
 ## v2026.12.26-zh_TW（2026-12-26）
 

@@ -121,6 +121,7 @@ case "${PLUGIN_ID}" in
             "LICENSE"
             "api/archive.lua"
             "api/book.lua"
+            "api/datagov.lua"
             "api/epubtw.lua"
             "api/gutenberg.lua"
             "api/libraries.lua"
@@ -129,6 +130,7 @@ case "${PLUGIN_ID}" in
             "api/source.lua"
             "api/sources.lua"
             "api/wikisource.lua"
+            "data/datagov_index.json"
             "settings/settings.lua"
             "ui/bookdialog.lua"
             "ui/browserview.lua"
@@ -146,6 +148,7 @@ case "${PLUGIN_ID}" in
             "util/http.lua"
             "util/opdsfeed.lua"
             "util/stringutil.lua"
+            "util/updater.lua"
             "util/zhutil.lua"
         )
         OPTIONAL_FILES=()

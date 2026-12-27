@@ -6,7 +6,7 @@ local StringUtil = require("kaijuan.util.stringutil")
 local Settings = {}
 
 local DEFAULT_FILE_TYPES = { "epub", "mobi", "pdf", "txt" }
-local DEFAULT_SOURCES = { "epubtw", "wikisource", "gutenberg", "archive" }
+local DEFAULT_SOURCES = { "epubtw", "wikisource", "gutenberg", "archive", "datagov" }
 
 local instance = nil
 local settings_path = nil
@@ -293,6 +293,76 @@ function Settings:setLibraries(libraries)
     getStore():saveSetting("libraries", libraries)
     self:save()
     return true
+end
+
+-- 自訂政府開放資料集清單：{ { id, title, agency, kind, url, dataset_id, summary }, ... }
+local VALID_DATAGOV_KINDS = {
+    dataset_v2 = true,
+    datastore_json = true,
+    article_json = true,
+}
+
+local function normalizeDataGovEntry(entry)
+    return {
+        id = StringUtil.trim(tostring(entry.id)),
+        title = StringUtil.trim(tostring(entry.title or entry.dataset_id or entry.url or "")),
+        agency = StringUtil.trim(tostring(entry.agency or "")),
+        kind = VALID_DATAGOV_KINDS[entry.kind] and entry.kind or "dataset_v2",
+        url = StringUtil.trim(tostring(entry.url or "")),
+        dataset_id = entry.dataset_id and tostring(entry.dataset_id) or nil,
+        summary = StringUtil.trim(tostring(entry.summary or "")),
+    }
+end
+
+function Settings:getDataGovDatasets()
+    local saved = getStore():readSetting("datagov_datasets")
+    if type(saved) ~= "table" then
+        return {}
+    end
+    local out = {}
+    for __, item in ipairs(saved) do
+        if type(item) == "table" and StringUtil.assertValidString(item.id) then
+            local entry = normalizeDataGovEntry(item)
+            if entry.title ~= "" and (entry.url ~= "" or entry.dataset_id ~= nil) then
+                table.insert(out, entry)
+            end
+        end
+    end
+    return out
+end
+
+function Settings:addDataGovDataset(entry)
+    if type(entry) ~= "table" or not StringUtil.assertValidString(entry.id) then
+        return nil, "資料集設定無效"
+    end
+    local normalized = normalizeDataGovEntry(entry)
+    if normalized.title == "" or (normalized.url == "" and not normalized.dataset_id) then
+        return nil, "資料集資訊不完整"
+    end
+    local list = {}
+    table.insert(list, normalized)
+    for __, existing in ipairs(self:getDataGovDatasets()) do
+        if existing.id ~= normalized.id then
+            table.insert(list, existing)
+        end
+    end
+    getStore():saveSetting("datagov_datasets", list)
+    self:save()
+    return normalized, nil
+end
+
+function Settings:removeDataGovDataset(id)
+    if not StringUtil.assertValidString(id) then
+        return
+    end
+    local list = {}
+    for __, existing in ipairs(self:getDataGovDatasets()) do
+        if existing.id ~= id then
+            table.insert(list, existing)
+        end
+    end
+    getStore():saveSetting("datagov_datasets", list)
+    self:save()
 end
 
 return Settings

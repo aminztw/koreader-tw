@@ -17,14 +17,14 @@ Format.SOURCE_INFO = {
         display_name = "寶島書庫",
         short_name = "寶島書庫",
         badge = "台灣精選免費繁中書 · 創用 CC",
-        summary = "精選台灣創用 CC 與公領域繁體中文 EPUB，可直接依分類逛書架。",
+        summary = "台灣創用 CC 與公領域繁中 EPUB，依網站分類瀏覽",
         download_tip = "提示：書目來自寶島書庫（epub.tw），皆為創用 CC 或公開授權繁體中文電子書。",
     },
     wikisource = {
         display_name = "維基文庫",
         short_name = "維基文庫",
         badge = "免費古典名著、詩詞與史書",
-        summary = "收錄公領域古籍、詩詞與史書，可依分類逛書架並匯出乾淨 EPUB。",
+        summary = "公領域古籍、詩詞與史書，官方即時打包 EPUB 3",
         download_tip = "提示：維基文庫會即時打包最新電子書，大部頭作品可能需要 10～60 秒，請稍候。",
         download_waiting_note = "維基文庫即時打包中，請稍候",
     },
@@ -32,15 +32,23 @@ Format.SOURCE_INFO = {
         display_name = "古騰堡中文書庫",
         short_name = "古騰堡",
         badge = "免費公領域 · 可直接逛書架",
-        summary = "國際免費公領域中文館藏，免搜尋就能在書架直接挑書。",
+        summary = "國際公領域中文館藏，免搜尋直接翻頁挑書",
         download_tip = "提示：來自古騰堡中文書庫公領域館藏，免費合法下載。",
     },
     archive = {
         display_name = "公開數位圖書館",
         short_name = "數位圖書館",
         badge = "免費免借閱 · 海量公開中文書",
-        summary = "海量公開中文電子書與古籍掃描本，支援分類逛書架，已排除受限借閱。",
+        summary = "海量免借閱公開中文書與古籍掃描本，支援分類瀏覽",
         download_tip = "提示：來自公開數位圖書館公開館藏，免借閱、免費下載。",
+    },
+    datagov = {
+        display_name = "臺灣政府書庫",
+        short_name = "政府書庫",
+        badge = "台灣官方免費公開 · OGDL 授權",
+        summary = "臺灣古蹟、博物特展、科普專欄、白皮書與全臺官方書刊",
+        download_tip = "授權說明：資料來自政府資料開放平臺（data.gov.tw），"
+            .. "依「政府資料開放授權條款－第1版」（https://data.gov.tw/license）公開釋出，已於上方標示提供機關。",
     },
 }
 
@@ -184,10 +192,64 @@ function Format.computePerPage(body_h, card_h, card_gap)
     return math.max(1, count)
 end
 
+-- 依每張卡片實際高度動態分頁（適合目錄卡與書籍卡混排清單，避免底部大塊留白）
+function Format.paginateByHeight(items, page, body_h, card_gap, get_height)
+    local list = type(items) == "table" and items or {}
+    if #list == 0 then
+        return {
+            items = {},
+            page = 1,
+            total_pages = 1,
+        }
+    end
+    local avail = math.max(0, tonumber(body_h) or 0)
+    local gap = math.max(0, tonumber(card_gap) or 0)
+    local pages = {}
+    local start_idx = 1
+    local used = 0
+    for idx, item in ipairs(list) do
+        local raw_h = (type(get_height) == "function") and get_height(item, idx) or get_height
+        local h = math.max(1, tonumber(raw_h) or 1)
+        if idx == start_idx then
+            used = h
+        elseif used + gap + h <= avail then
+            used = used + gap + h
+        else
+            table.insert(pages, { start_idx, idx - 1 })
+            start_idx = idx
+            used = h
+        end
+    end
+    table.insert(pages, { start_idx, #list })
+
+    local total_pages = #pages
+    local cur = math.floor(tonumber(page) or 1)
+    if cur < 1 then
+        cur = 1
+    elseif cur > total_pages then
+        cur = total_pages
+    end
+    local range = pages[cur]
+    local slice = {}
+    for i = range[1], range[2] do
+        table.insert(slice, list[i])
+    end
+    return {
+        items = slice,
+        page = cur,
+        total_pages = total_pages,
+    }
+end
+
 function Format.formatBookSubtitle(book, source_info)
-    local authors = (book and StringUtil.assertValidString(book.authors)) and book.authors or nil
+    local raw_authors = (book and StringUtil.assertValidString(book.authors)) and StringUtil.trim(book.authors) or nil
+    local authors = (raw_authors and raw_authors ~= "未知作者") and raw_authors or nil
     local sname = source_info and source_info.short_name or (book and book.source) or nil
-    return StringUtil.joinDetails(authors, sname)
+    local joined = StringUtil.joinDetails(authors, sname)
+    if joined == "" then
+        return raw_authors or ""
+    end
+    return joined
 end
 
 function Format.formatBookMeta(book)
@@ -227,9 +289,22 @@ function Format.friendlyError(err)
     elseif lower:find("404", 1, true) then
         return "找不到此書籍或目錄，可能已被移除或改名。"
     elseif
+        lower:find("certificate", 1, true)
+        or lower:find("ssl", 1, true)
+        or lower:find("handshake", 1, true)
+    then
+        return "安全連線（SSL/TLS）驗證失敗，請確認閱讀器日期與時間是否正確。"
+    elseif
         msg:find("無法連線", 1, true)
         or lower:find("timeout", 1, true)
         or lower:find("timed out", 1, true)
+        or lower:find("wantread", 1, true)
+        or lower:find("wantwrite", 1, true)
+        or lower:find("sink timeout", 1, true)
+        or lower:find("closed", 1, true)
+        or lower:find("host not found", 1, true)
+        or lower:find("no route to host", 1, true)
+        or lower:find("connection refused", 1, true)
         or lower:find("could not resolve", 1, true)
         or lower:find("network", 1, true)
     then

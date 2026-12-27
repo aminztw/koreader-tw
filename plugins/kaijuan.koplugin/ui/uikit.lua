@@ -13,9 +13,50 @@ end
 -- ========== 延遲載入 KOReader UI 元件層 ==========
 
 local cached_deps = nil
+local active_screens = {}
+
+function UIKit.registerScreen(screen)
+    if not screen then
+        return
+    end
+    for __, existing in ipairs(active_screens) do
+        if existing == screen then
+            return
+        end
+    end
+    table.insert(active_screens, screen)
+end
+
+function UIKit.unregisterScreen(screen)
+    if not screen then
+        return
+    end
+    for i = #active_screens, 1, -1 do
+        if active_screens[i] == screen then
+            table.remove(active_screens, i)
+        end
+    end
+end
+
+function UIKit.closeAllScreens(deps)
+    if #active_screens == 0 then
+        return 0
+    end
+    local screens = {}
+    for i, screen in ipairs(active_screens) do
+        screens[i] = screen
+    end
+    active_screens = {}
+    local d = deps or UIKit.loadDeps()
+    for i = #screens, 1, -1 do
+        d.UIManager:close(screens[i])
+    end
+    return #screens
+end
 
 function UIKit._setDepsForTest(mock_deps)
     cached_deps = mock_deps
+    active_screens = {}
 end
 
 function UIKit.loadDeps()
@@ -36,6 +77,7 @@ function UIKit.loadDeps()
     local GestureRange = require("ui/gesturerange")
     local HorizontalGroup = require("ui/widget/horizontalgroup")
     local HorizontalSpan = require("ui/widget/horizontalspan")
+    local ok_icon, IconWidget = pcall(require, "ui/widget/iconwidget")
     local InfoMessage = require("ui/widget/infomessage")
     local InputContainer = require("ui/widget/container/inputcontainer")
     local InputDialog = require("ui/widget/inputdialog")
@@ -81,6 +123,7 @@ function UIKit.loadDeps()
         GestureRange = GestureRange,
         HorizontalGroup = HorizontalGroup,
         HorizontalSpan = HorizontalSpan,
+        IconWidget = ok_icon and IconWidget or nil,
         InfoMessage = InfoMessage,
         InputContainer = InputContainer,
         InputDialog = InputDialog,
@@ -254,9 +297,38 @@ function UIKit.createHeader(deps, opts)
         local row_items = { align = "center" }
         for i, rb in ipairs(right_buttons) do
             local bw = rb.width or sc(72)
-            table.insert(
-                row_items,
-                UIKit.createButton(deps, {
+            local btn
+            if rb.icon then
+                if deps.IconWidget then
+                    btn = deps.Button:new {
+                        icon = rb.icon,
+                        icon_width = rb.icon_size or sc(28),
+                        icon_height = rb.icon_size or sc(28),
+                        width = bw,
+                        height = rb.height or sc(44),
+                        bordersize = rb.bordersize or 0,
+                        padding = 0,
+                        allow_flash = false,
+                        show_parent = opts.show_parent,
+                        callback = rb.callback,
+                    }
+                else
+                    btn = deps.Button:new {
+                        icon = rb.icon,
+                        text = rb.fallback_text or "☰",
+                        text_font_size = 20,
+                        text_font_bold = true,
+                        width = bw,
+                        height = rb.height or sc(44),
+                        bordersize = rb.bordersize or 0,
+                        padding = 0,
+                        allow_flash = false,
+                        show_parent = opts.show_parent,
+                        callback = rb.callback,
+                    }
+                end
+            else
+                btn = UIKit.createButton(deps, {
                     text = rb.text,
                     width = bw,
                     height = sc(40),
@@ -267,7 +339,8 @@ function UIKit.createHeader(deps, opts)
                     show_parent = opts.show_parent,
                     callback = rb.callback,
                 })
-            )
+            end
+            table.insert(row_items, btn)
             if i < #right_buttons then
                 table.insert(row_items, deps.HorizontalSpan:new { width = btn_gap })
             end
@@ -597,6 +670,7 @@ function UIKit.createScreenClass(deps, opts)
             self:onInit()
         end
         self:buildLayout()
+        UIKit.registerScreen(self)
     end
 
     function View:refresh()
@@ -638,6 +712,7 @@ function UIKit.createScreenClass(deps, opts)
         if type(opts.on_close) == "function" then
             return opts.on_close(self)
         end
+        UIKit.unregisterScreen(self)
         deps.UIManager:close(self)
         return true
     end
@@ -648,6 +723,7 @@ function UIKit.createScreenClass(deps, opts)
     end
 
     function View:onCloseWidget()
+        UIKit.unregisterScreen(self)
         deps.UIManager:setDirty(nil, "ui")
     end
 
@@ -794,6 +870,93 @@ function UIKit.createEmptyStateCard(deps, opts)
     end
     table.insert(col, UIKit.createCardFrame(deps, content_w, deps.VerticalGroup:new(body_items), { padding = padding }))
     return col
+end
+
+-- 右上角錨定下拉選單
+function UIKit.showAnchoredMenu(deps, opts)
+    opts = opts or {}
+    local sc = deps.sc
+    local sw = deps.Device.screen:getWidth()
+    local sh = deps.Device.screen:getHeight()
+    local menu_w = opts.width or math.floor(math.min(sw, sh) * 0.54)
+    local menu_fs = opts.font_size or 20
+    local rows = {}
+    local icon_names = {}
+    local menu
+
+    for idx, entry in ipairs(opts.items or {}) do
+        local item = entry
+        local btn_id = item.id or ("menu_item_" .. tostring(idx))
+        table.insert(rows, {
+            {
+                id = btn_id,
+                align = "left",
+                text = item.text or "",
+                text_font_size = menu_fs,
+                callback = function()
+                    deps.UIManager:close(menu)
+                    if type(item.callback) == "function" then
+                        item.callback()
+                    end
+                end,
+            },
+        })
+        if item.icon then
+            icon_names[btn_id] = item.icon
+        end
+    end
+
+    menu = deps.ButtonDialog:new {
+        width = menu_w,
+        anchor = function()
+            return deps.Geom:new {
+                x = sw - sc(58),
+                y = sc(4),
+                w = sc(48),
+                h = sc(48),
+            },
+                true
+        end,
+        buttons = rows,
+    }
+
+    if deps.IconWidget and menu.buttontable and type(menu.buttontable.getButtonById) == "function" then
+        local icon_w = sc(22)
+        local gap_w = sc(12)
+        for btn_id, icon_name in pairs(icon_names) do
+            local button = menu.buttontable:getButtonById(btn_id)
+            if button and button.label_container and button.label_widget then
+                local icon = deps.IconWidget:new {
+                    icon = icon_name,
+                    width = icon_w,
+                    height = icon_w,
+                    alpha = true,
+                }
+                local avail = (button.label_container.dimen and button.label_container.dimen.w)
+                        and math.max(1, button.label_container.dimen.w - icon_w - gap_w)
+                    or math.max(1, menu_w - sc(40) - icon_w - gap_w)
+                local resized = deps.TextWidget:new {
+                    text = button.text or "",
+                    face = deps.getFace(button.text_font_size or menu_fs, false),
+                    fgcolor = deps.Blitbuffer.COLOR_BLACK,
+                    max_width = avail,
+                }
+                if type(button.label_widget.free) == "function" then
+                    pcall(button.label_widget.free, button.label_widget, true)
+                end
+                button.label_widget = resized
+                button.label_container[1] = deps.HorizontalGroup:new {
+                    align = "center",
+                    icon,
+                    deps.HorizontalSpan:new { width = gap_w },
+                    resized,
+                }
+            end
+        end
+    end
+
+    deps.UIManager:show(menu)
+    return menu
 end
 
 -- 顯示等待提示並在 E-Ink 上強制重繪後執行同步工作，結束時確保關閉提示

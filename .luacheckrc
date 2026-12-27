@@ -36,7 +36,7 @@ files["spec/unit/*"].globals = {
 files["plugins/kaijuan.koplugin"] = {
     ignore = {
         "143/package", -- Lua 5.2+ package.searchers fallback in kaijuan_loader.lua
-        "423/__",      -- Nested unused loop variable __
+        "4../__",      -- Nested unused loop variable __
     },
 }
 

@@ -354,7 +354,7 @@ local function buildSettingsViewClass(deps)
 
         local header_block = UIKit.createHeader(deps, {
             content_w = content_w,
-            title = "中文書城設定",
+            title = "開卷書房設定",
             subtitle = "調整搜尋偏好與下載位置",
             show_parent = self,
             left_button = {

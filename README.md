@@ -2,7 +2,7 @@
 
 # KOReader TW
 
-把台灣繁中閱讀器的麻煩事一次裝好：繁中介面、直排標點置中、注音鍵盤、教育部辭典、中文書城，還能連 Wi-Fi 直接換 15 款免費中文字體。
+把台灣繁中閱讀器的麻煩事一次裝好：繁中介面、直排標點置中、注音鍵盤、教育部辭典、開卷書房，還能連 Wi-Fi 直接換 15 款免費中文字體。
 
 [![Release](https://img.shields.io/github/v/release/aminztw/koreader-tw?label=Release&style=flat-square&color=2f363d)](https://github.com/aminztw/koreader-tw/releases/latest)
 [![Platforms](https://img.shields.io/badge/Platforms-Kindle%20%7C%20Kobo%20%7C%20Android%20%7C%20PocketBook-586069?style=flat-square)](#快速安裝)
@@ -28,7 +28,7 @@
 | 直排與漫畫 | 只能橫排 | 支援直排、台灣標點置中、兩位英數合排（如 `3D`、`5G`），漫畫也能右往左翻 |
 | 注音輸入 | 沒有注音鍵盤 | 內建大千注音鍵盤，離線就能打字、切繁簡、記住常用選字 |
 | 查中文辭典 | 要自己找檔轉成 StarDict 再複製 | 內建隨身辭典，連 Wi-Fi 就能裝教育部辭典，Kobo／BOOX／HyRead 原生系統也能共用 |
-| 線上找書下載 | 要另外找書檔再接電腦傳入 | 內建中文書城，連 Wi-Fi 逛寶島書庫、維基文庫、古騰堡中文書庫、公開數位圖書館等 4 大合法中文書源，也能連自家 Calibre／OPDS 私人書庫 |
+| 線上找書下載 | 要另外找書檔再接電腦傳入 | 內建開卷書房，連 Wi-Fi 逛臺灣政府書庫、寶島書庫、維基文庫、古騰堡中文書庫、公開數位圖書館等 5 大免費合法中文書源，也能連自家 Calibre／OPDS 私人書庫 |
 | 安裝與踩雷修補 | 啟動器、設定與機型問題都要自己查 | Kindle／Kobo 一行指令裝好或修復，已先修掉 Kobo 藍牙退出掉選單、部分機型開 Wi-Fi 重開機的問題 |
 | 後續更新 | 跟隨原版更新 | 持續跟進原版功能，在閱讀器裡點「檢查更新」就能升級 |
 
@@ -330,15 +330,15 @@ ExcludeSyncFolders=(\\.(?!kobo|adobe).+|([^.][^/]*/)+\\..+)
 | :---: | :---: |
 | **字型清單**<br />大字卡片，點 `★精選` 3 秒挑好 | **裝好當場試讀**<br />不用跳出去開書就能看效果 |
 
-### 📚 中文書城（kaijuan）
+### 📚 開卷書房（kaijuan）
 
-- **入口**：「**搜尋 → 中文書城**」（也支援綁定手勢快速開啟或搜尋）。
-- **四大合法中文書源**：內建**寶島書庫（epub.tw）**、**維基文庫**、**古騰堡中文書庫**與**公開數位圖書館**，皆可分類逛書架；下載前檢查空間、點螢幕取消，完成後一鍵「立即閱讀」。
-- **繁簡雙向搜尋＋私人書庫**：繁簡書名自動雙向查詢去重，已下載標記 `✓ 已下載`；也能連接自家 Calibre／Calibre-Web／Kavita／Komga OPDS 書庫。
+- **入口**：「**搜尋 → 開卷書房**」（也支援綁定手勢快速開啟或搜尋）。
+- **五大免費合法中文書源**：內建**臺灣政府書庫**（政府出版品、博物館特展與全臺古蹟文資導覽）、**寶島書庫（epub.tw）**、**維基文庫**、**古騰堡中文書庫**與**公開數位圖書館**，皆可免打字分類逛書架；下載前檢查空間、點螢幕取消，完成後一鍵「立即閱讀」。
+- **繁簡雙向搜尋＋本地過濾＋私人書庫**：繁簡書名自動雙向查詢去重，書架與搜尋結果支援本地過濾，已下載標記 `✓ 已下載`；也能連接自家 Calibre／Calibre-Web／Kavita／Komga OPDS 書庫。
 
-| <img src="doc/screenshots/zh-tw-kaijuan-home.png" width="240" alt="中文書城找書首頁實機截圖" /> | <img src="doc/screenshots/zh-tw-kaijuan-browse.png" width="240" alt="中文書城逛書架實機截圖" /> |
+| <img src="doc/screenshots/zh-tw-kaijuan-home.png" width="240" alt="開卷書房找書首頁實機截圖" /> | <img src="doc/screenshots/zh-tw-kaijuan-browse.png" width="240" alt="開卷書房逛書架實機截圖" /> |
 | :---: | :---: |
-| **找書首頁**<br />一鍵試搜與範圍切換 | **逛書架**<br />四大書源分類瀏覽與已下載標記 |
+| **找書首頁**<br />右上選單整合與一鍵試搜 | **逛書架**<br />臺灣政府書庫置頂與五大書源 |
 
 ## 🧩 獨立外掛（給原版 KOReader 使用者）
 
@@ -349,7 +349,7 @@ ExcludeSyncFolders=(\\.(?!kobo|adobe).+|([^.][^/]*/)+\\..+)
 | [bopomofo.koplugin](https://github.com/aminztw/bopomofo.koplugin) | 離線大千注音鍵盤，支援繁簡切換與選字記憶 | 本分支已內建 |
 | [pocketdictionary.koplugin](https://github.com/aminztw/pocketdictionary.koplugin) | 離線教育部與多語辭典，支援 Kobo／BOOX／HyRead 原生字典 | 已內建；獨立版支援外掛內更新 |
 | [tcfontman.koplugin](https://github.com/aminztw/tcfontman.koplugin) | 連 Wi-Fi 下載 15 款繁中、簡轉繁與注音字型 | 本分支已內建 |
-| [kaijuan.koplugin](https://github.com/aminztw/kaijuan.koplugin) | 連 Wi-Fi 搜尋、逛書架與下載合法中文電子書及 OPDS | 本分支已內建 |
+| [kaijuan.koplugin](https://github.com/aminztw/kaijuan.koplugin) | 開卷書房：連 Wi-Fi 搜尋、逛書架與下載五大免費合法中文書源及 OPDS | 本分支已內建 |
 
 <a id="常見問題與回報"></a>
 ## ❓ 常見問題與回報

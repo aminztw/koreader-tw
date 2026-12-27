@@ -3,8 +3,9 @@ local EpubTw = require("kaijuan.api.epubtw")
 local Wikisource = require("kaijuan.api.wikisource")
 local Gutenberg = require("kaijuan.api.gutenberg")
 local Archive = require("kaijuan.api.archive")
+local DataGov = require("kaijuan.api.datagov")
 
-local BUILTIN_ORDER = { "epubtw", "wikisource", "gutenberg", "archive" }
+local BUILTIN_ORDER = { "datagov", "epubtw", "wikisource", "gutenberg", "archive" }
 
 local Sources = {
     builtin = {
@@ -12,6 +13,7 @@ local Sources = {
         wikisource = Wikisource,
         gutenberg = Gutenberg,
         archive = Archive,
+        datagov = DataGov,
     },
     dynamic = {},
     dynamic_order = {},

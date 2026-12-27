@@ -22,9 +22,11 @@ function BookDialog.downloadBook(book, on_open_book, on_downloaded)
     end
 
     local title = book.display_title or book.title or "書籍"
+    local is_local = (book.is_local_html == true) and (type(source.saveBook) == "function")
     local source_info = UIKit.getSourceInfo(book.source, source)
-    local dl_message = string.format("正在下載《%s》…", title)
-    if source_info.download_waiting_note then
+    local dl_message = is_local and string.format("正在產生《%s》閱讀檔…", title)
+        or string.format("正在下載《%s》…", title)
+    if not is_local and source_info.download_waiting_note then
         dl_message = dl_message .. "\n" .. source_info.download_waiting_note
     end
 
@@ -49,15 +51,21 @@ function BookDialog.downloadBook(book, on_open_book, on_downloaded)
 
     return UIKit.runAsyncTask(deps, {
         message = dl_message,
-        watch = {
+        require_online = not is_local,
+        watch = (not is_local) and {
             part_path = part_path,
             total_bytes = total_bytes,
-        },
+        } or nil,
         on_cancel_cleanup = function()
-            Http.killPidFile(pid_file)
+            if not is_local then
+                Http.killPidFile(pid_file)
+            end
             os.remove(part_path)
         end,
         work = function()
+            if is_local then
+                return source:saveBook(book, dest_path, part_path)
+            end
             local download_url, resolve_err, opts = source:resolveDownload(book)
             if not download_url then
                 return nil, resolve_err
@@ -162,7 +170,7 @@ local function buildBookDetailViewClass(deps)
                     text = "關閉",
                     width = sc(76),
                     callback = function()
-                        self:onClose()
+                        UIKit.closeAllScreens(deps)
                     end,
                 },
             },
