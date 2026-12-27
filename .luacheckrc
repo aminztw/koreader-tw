@@ -36,7 +36,14 @@ files["spec/unit/*"].globals = {
 files["plugins/kaijuan.koplugin"] = {
     ignore = {
         "143/package", -- Lua 5.2+ package.searchers fallback in kaijuan_loader.lua
+        "311",         -- Explicit nil assignments before collectgarbage("step") in datagov.lua
         "4../__",      -- Nested unused loop variable __
+    },
+}
+
+files["plugins/tcfontman.koplugin"] = {
+    ignore = {
+        "421/mode",    -- Shadowed local `mode` inside button branches in ui.lua
     },
 }
 
