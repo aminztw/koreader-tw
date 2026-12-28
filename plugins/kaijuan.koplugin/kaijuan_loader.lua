@@ -36,6 +36,7 @@ end
 
 function Loader.install(dir)
     plugin_root = normalizeDir(dir)
+    package.loaded["kaijuan_loader"] = Loader
     local searchers = package.searchers or package.loaders
     if not installed_searcher then
         installed_searcher = makeSearcher()

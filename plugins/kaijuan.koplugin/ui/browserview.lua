@@ -220,7 +220,9 @@ local function buildBookCard(deps, width, book, show_parent, on_open_detail, on_
     local source_info = UIKit.getSourceInfo(book.source, source)
     local subtitle = UIKit.formatBookSubtitle(book, source_info)
     local meta = UIKit.formatBookMeta(book)
-    local existing_path = (not book.is_indirect) and Book.existingPath(book, Settings:getDownloadDir()) or nil
+    local existing_path = (not book.is_indirect)
+            and Book.existingPath(book, Settings:getDownloadDir(), Settings:getGroupBySource())
+        or nil
     if existing_path then
         meta = "✓ 已下載 · " .. meta
     end

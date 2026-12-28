@@ -13,7 +13,7 @@ Loader.install(plugin_dir)
 
 local loaded, KaiJuan = xpcall(require, debug.traceback, "kaijuan.kaijuan")
 if not loaded or type(KaiJuan) ~= "table" then
-    logger.err("KaiJuan:", "無法載入中文書城外掛：", tostring(KaiJuan))
+    logger.err("KaiJuan:", "無法載入開卷文獻庫外掛：", tostring(KaiJuan))
     return nil
 end
 
@@ -21,7 +21,7 @@ local orig_init = KaiJuan.init
 function KaiJuan:init()
     local ok, err = xpcall(orig_init, debug.traceback, self)
     if not ok then
-        logger.err("KaiJuan:", "中文書城外掛啟動失敗：", tostring(err))
+        logger.err("KaiJuan:", "開卷文獻庫外掛啟動失敗：", tostring(err))
     end
 end
 

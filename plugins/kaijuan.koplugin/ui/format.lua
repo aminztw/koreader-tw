@@ -17,14 +17,14 @@ Format.SOURCE_INFO = {
         display_name = "寶島書庫",
         short_name = "寶島書庫",
         badge = "台灣精選免費繁中書 · 創用 CC",
-        summary = "台灣創用 CC 與公領域繁中 EPUB，依網站分類瀏覽",
+        summary = "台灣精選創用 CC 與公領域繁中書",
         download_tip = "提示：書目來自寶島書庫（epub.tw），皆為創用 CC 或公開授權繁體中文電子書。",
     },
     wikisource = {
         display_name = "維基文庫",
         short_name = "維基文庫",
         badge = "免費古典名著、詩詞與史書",
-        summary = "公領域古籍、詩詞與史書，官方即時打包 EPUB 3",
+        summary = "古籍、詩詞、史書、儒道、中醫與臺灣方志",
         download_tip = "提示：維基文庫會即時打包最新電子書，大部頭作品可能需要 10～60 秒，請稍候。",
         download_waiting_note = "維基文庫即時打包中，請稍候",
     },
@@ -32,23 +32,38 @@ Format.SOURCE_INFO = {
         display_name = "古騰堡中文書庫",
         short_name = "古騰堡",
         badge = "免費公領域 · 可直接逛書架",
-        summary = "國際公領域中文館藏，免搜尋直接翻頁挑書",
+        summary = "國際公領域經典中文書，翻頁即讀",
         download_tip = "提示：來自古騰堡中文書庫公領域館藏，免費合法下載。",
     },
     archive = {
         display_name = "公開數位圖書館",
         short_name = "數位圖書館",
         badge = "免費免借閱 · 海量公開中文書",
-        summary = "海量免借閱公開中文書與古籍掃描本，支援分類瀏覽",
+        summary = "海量免借閱中文書與古籍掃描本",
         download_tip = "提示：來自公開數位圖書館公開館藏，免借閱、免費下載。",
     },
     datagov = {
         display_name = "臺灣政府書庫",
         short_name = "政府書庫",
         badge = "台灣官方免費公開 · OGDL 授權",
-        summary = "臺灣古蹟、博物特展、科普專欄、白皮書與全臺官方書刊",
+        summary = "古蹟導覽、博物特展、科普故事與政府書刊",
         download_tip = "授權說明：資料來自政府資料開放平臺（data.gov.tw），"
             .. "依「政府資料開放授權條款－第1版」（https://data.gov.tw/license）公開釋出，已於上方標示提供機關。",
+    },
+    moj_law = {
+        display_name = "全國法規資料庫",
+        short_name = "法規資料庫",
+        badge = "中華民國現行法規 · 著作權法第 9 條",
+        summary = "現行憲法、六法與各機關法規命令",
+        download_tip = "資料來源：法務部全國法規資料庫（law.moj.gov.tw）。"
+            .. "依《著作權法》第 9 條，憲法、法律、命令不得為著作權之標的。",
+    },
+    cbeta = {
+        display_name = "CBETA 中華電子佛典",
+        short_name = "CBETA",
+        badge = "佛典經典 · 非商業免費流通",
+        summary = "金剛經、心經、法華經等精選佛典（長經按卷讀）",
+        download_tip = "資料來源：CBETA 中華電子佛典協會（非商業免費流通授權，取自 DILA-edu/CBETA-txt）。",
     },
 }
 
@@ -287,7 +302,8 @@ function Format.friendlyError(err)
     elseif lower:find("401", 1, true) or lower:find("403", 1, true) then
         return "書庫需要登入或驗證失敗，請檢查帳號與密碼。"
     elseif lower:find("404", 1, true) then
-        return "找不到此書籍或目錄，可能已被移除或改名。"
+        return "找不到此書籍或目錄（HTTP 404），可能已被移除或改名。"
+            .. "建議點首頁右上角選單「更新本地索引」或檢查外掛更新。"
     elseif
         lower:find("certificate", 1, true)
         or lower:find("ssl", 1, true)

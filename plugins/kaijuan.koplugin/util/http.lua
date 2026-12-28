@@ -634,7 +634,7 @@ function Http.download(url, dest_path, opts)
         return nil, "檔案下載不完整，已自動取消儲存"
     end
 
-    local final_path = uniqueDestPath(dest_path)
+    local final_path = opts.overwrite and dest_path or uniqueDestPath(dest_path)
     local renamed, rerr = os.rename(part_path, final_path)
     if not renamed then
         os.remove(part_path)
@@ -677,7 +677,7 @@ function Http.saveContent(content, dest_path, opts)
         end
     end
 
-    local final_path = uniqueDestPath(dest_path)
+    local final_path = opts.overwrite and dest_path or uniqueDestPath(dest_path)
     local renamed, rerr = os.rename(part_path, final_path)
     if not renamed then
         os.remove(part_path)
