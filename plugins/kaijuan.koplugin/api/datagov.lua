@@ -2551,11 +2551,40 @@ function DataGov:browse(url)
                 end
             end
         end
+        local explore_chips_map = {
+            ocean_conservation = { "鯨豚", "白海豚", "海龜", "海鳥", "珊瑚", "海廢", "棲地", "保育", "濕地", "廢棄物" },
+            marine_science = { "波浪", "潮位", "海象", "聲景", "水質", "觀測", "氣候", "魚類", "生態" },
+            land_transport = { "公路", "橋梁", "鐵道", "軌道", "道路", "路口", "自行車", "安全", "交通" },
+            digital_life = { "數位", "AI", "資安", "建築", "防災", "健康", "慢性病", "教材", "手冊" },
+            maritime_aviation = { "商港", "港口", "碼頭", "防波堤", "機場", "航空", "航運", "民航" },
+        }
+        local folders = buildExploreFolderCards(filtered)
+        local chips = nil
+        local cand = explore_chips_map[explore_cat]
+        if cand then
+            chips = {}
+            for __, label in ipairs(cand) do
+                local count = 0
+                for __, f in ipairs(folders) do
+                    local hay = (f.title or "") .. " " .. (f.summary or "")
+                    if hay:find(label, 1, true) then
+                        count = count + 1
+                    end
+                end
+                if count > 0 then
+                    table.insert(chips, { label = label, count = count })
+                end
+            end
+            if #chips == 0 then
+                chips = nil
+            end
+        end
         return {
             title = "探索 · " .. cat.title,
-            folders = buildExploreFolderCards(filtered),
+            folders = folders,
             books = {},
             next_url = nil,
+            filter_chips = chips,
         },
             nil
     end

@@ -1,7 +1,16 @@
 -- 新手使用指南：4 頁、每頁 3 張大字高對比卡片（免捲動，支援左右滑動與翻頁鍵）
 local UIKit = require("kaijuan.ui.uikit")
+local Sources = require("kaijuan.api.sources")
 
 local GuideView = {}
+
+local function countBuiltinSources()
+    local n = 0
+    for __ in pairs(Sources.builtin or {}) do
+        n = n + 1
+    end
+    return n
+end
 
 function GuideView.getPages()
     return {
@@ -29,21 +38,21 @@ function GuideView.getPages()
         {
             key = "sources",
             tab = "找書來源",
-            subtitle = "內建 5 大免費合法中文書源",
+            subtitle = string.format("內建 %d 大免費合法中文書源", countBuiltinSources()),
             cards = {
                 {
-                    title = "寶島書庫 & 維基文庫",
-                    body = "台灣精選創用 CC 繁體中文 EPUB，"
-                        .. "以及免費古典名著、詩詞與史書（下載時即時打包 EPUB 3）。",
+                    title = "臺灣政府書庫 & 全國法規資料庫",
+                    body = "臺灣古蹟、博物特展、科普故事與政府書刊；"
+                        .. "以及現行憲法、六法與各機關法規命令（離線可瀏覽目錄）。",
+                },
+                {
+                    title = "寶島書庫、維基文庫 & CBETA",
+                    body = "台灣創用 CC 繁中書、古籍詩詞與臺灣方志（即時打包 EPUB 3），"
+                        .. "以及精選佛典（長經支援按卷下載）。",
                 },
                 {
                     title = "古騰堡中文書庫 & 公開數位圖書館",
-                    body = "國際免費公領域中文館藏與海量免借閱中文掃描／電子文本。",
-                },
-                {
-                    title = "臺灣政府書庫（data.gov.tw）",
-                    body = "精選臺灣文史故事、科普專欄、施政白皮書、年報與公報，"
-                        .. "皆依政府資料開放授權條款免費公開；右上角「自訂」可補充其他資料集。",
+                    body = "國際免費公領域中文館藏，以及海量免借閱中文書與古籍掃描本。",
                 },
             },
         },
@@ -83,9 +92,9 @@ function GuideView.getPages()
                     body = "維基文庫會在你按下下載時即時匯出電子書，長篇或卷數多的作品可能需要 10～60 秒，請耐心等待。",
                 },
                 {
-                    title = "書架過濾與 PDF 閱讀技巧",
-                    body = "逛書架點右上「過濾」可快搜書單；閱讀 A4 政府 PDF 可開啟 KOReader"
-                        .. "「自動裁邊」或「頁面重排（Reflow）」，首頁右上選單可進「文獻庫設定」調整書源與偏好格式。",
+                    title = "離線瀏覽、快篩與索引熱更新",
+                    body = "飛航模式可直接逛政府書庫、法規、佛典與維基精選；"
+                        .. "點首頁右上選單可「更新本地索引」、調整「依書源分類子資料夾」與偏好格式。",
                 },
             },
         },
