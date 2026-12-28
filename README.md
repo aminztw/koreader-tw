@@ -338,7 +338,7 @@ ExcludeSyncFolders=(\\.(?!kobo|adobe).+|([^.][^/]*/)+\\..+)
 
 | <img src="doc/screenshots/zh-tw-kaijuan-home.png" width="240" alt="開卷文獻庫找書首頁實機截圖" /> | <img src="doc/screenshots/zh-tw-kaijuan-browse.png" width="240" alt="開卷文獻庫逛書架實機截圖" /> |
 | :---: | :---: |
-| **找書首頁**<br />右上選單整合與一鍵試搜 | **逛書架**<br />臺灣政府書庫置頂與七大免費書源 |
+| **找書首頁**<br />右上選單整合與一鍵試搜 | **逛書架**<br />臺灣政府書庫置頂與免費中文書源 |
 
 ## 🧩 獨立外掛（給原版 KOReader 使用者）
 
@@ -349,7 +349,7 @@ ExcludeSyncFolders=(\\.(?!kobo|adobe).+|([^.][^/]*/)+\\..+)
 | [bopomofo.koplugin](https://github.com/aminztw/bopomofo.koplugin) | 離線大千注音鍵盤，支援繁簡切換與選字記憶 | 本分支已內建 |
 | [pocketdictionary.koplugin](https://github.com/aminztw/pocketdictionary.koplugin) | 離線教育部與多語辭典，支援 Kobo／BOOX／HyRead 原生字典 | 已內建；獨立版支援外掛內更新 |
 | [tcfontman.koplugin](https://github.com/aminztw/tcfontman.koplugin) | 連 Wi-Fi 下載 15 款繁中、簡轉繁與注音字型 | 本分支已內建 |
-| [kaijuan.koplugin](https://github.com/aminztw/kaijuan.koplugin) | 開卷文獻庫：連 Wi-Fi 搜尋、逛書架與下載七大免費合法中文書源及 OPDS | 本分支已內建 |
+| [kaijuan.koplugin](https://github.com/aminztw/kaijuan.koplugin) | 開卷文獻庫：連 Wi-Fi 搜尋、逛書架與下載免費合法中文書源及 OPDS | 本分支已內建 |
 
 <a id="常見問題與回報"></a>
 ## ❓ 常見問題與回報
