@@ -2,6 +2,13 @@
 
 繁體中文版依版號由新到舊排列。日期以台灣時間為準，正式版採用 GitHub 發布日期，僅有 Git 標籤的版本採用標籤日期。[下載最新正式版](https://github.com/aminztw/koreader-tw/releases/latest)。
 
+## v2026.12.29-zh_TW（2026-12-29）
+
+- 同步內建外掛 `kaijuan.koplugin` 至 `v1.4.2`（同步自 [aminztw/kaijuan.koplugin](https://github.com/aminztw/kaijuan.koplugin)）：更名為「開卷文獻庫」，新增**全國法規資料庫**與 **CBETA 中華電子佛典**書源、放寬臺灣政府書庫索引上限至 504 筆並新增探索分類免打字快篩列、動態顯示內建書源數與更新新手指南；同步更新實機截圖、`README.md`、Issue 模板、繁中翻譯、`.luacheckrc` 規則與單元測試。
+- 同步上游 `m-tky/koreader-tategumi`（PR #114 / `5983038b8`）與 `m-tky/koreader-base`（PR #54 / `18dab584`）：涵蓋 `DocSettings` 側檔資料載入安全性修正、CoverBrowser 快取資料庫免載入記憶體壓縮與關閉競態修正、Statistics／VocabBuilder WAL checkpoint、SSH 外掛自訂繫結 IP（並補齊 3 條繁中翻譯）、PocketBook 前光與閒置 Wi-Fi 修正、`lunasvg`/`blitbuffer` 修正與 `dropbear`/`tesseract`/`sdl3`/`djvulibre`/`libjpeg-turbo` 底層升級；同時修正 `CHANGELOG.zh-TW.md` 舊版錨點連結。
+
+[Git 標籤](https://github.com/aminztw/koreader-tw/tree/v2026.12.29-zh_TW)
+
 ## v2026.12.27-zh_TW（2026-12-27）
 
 - 內建開卷書房外掛 `kaijuan.koplugin`（同步自 [aminztw/kaijuan.koplugin](https://github.com/aminztw/kaijuan.koplugin) `v1.1.0`）：可從「搜尋 → 開卷書房」連 Wi-Fi 搜尋、逛書架與下載臺灣政府書庫（`data.gov.tw`／`data.boch.gov.tw` 政府出版品、博物館特展與全臺古蹟文資導覽，含長書單子分類、電子紙免打字快篩與 7 大探索主題）、寶島書庫（epub.tw）、維基文庫、古騰堡中文書庫與公開數位圖書館等五大免費合法中文書源，也支援連接自家 Calibre／Calibre-Web／Kavita／Komga 私人 OPDS 書庫、繁簡雙向自動搜尋與書架本地過濾、依高度動態分頁排版、已下載標記、空間預檢、點螢幕取消下載、Kobo 無 `curl` 相容、最近下載續讀與外掛版本檢查；同步補齊同步腳本、自動同步工作流程、單元測試與說明文件。
