@@ -11,7 +11,9 @@ local UIKit = require("kaijuan.ui.uikit")
 local BookDialog = {}
 
 -- 執行書籍下載、驗證完整性，成功後彈出「立即閱讀 / 繼續找書」確認框
-function BookDialog.downloadBook(book, on_open_book, on_downloaded)
+function BookDialog.downloadBook(book, on_open_book, on_downloaded, download_opts)
+    download_opts = download_opts or {}
+    local is_update = download_opts.overwrite == true
     local deps = UIKit.loadDeps()
     local source = Sources.get(book.source)
     if not source then
@@ -23,15 +25,29 @@ function BookDialog.downloadBook(book, on_open_book, on_downloaded)
 
     local title = book.display_title or book.title or "書籍"
     local is_local = (book.is_local_html == true) and (type(source.saveBook) == "function")
+    local need_online = (not is_local) or (source.REQUIRES_NETWORK_FOR_SAVE == true)
     local source_info = UIKit.getSourceInfo(book.source, source)
-    local dl_message = is_local and string.format("正在產生《%s》閱讀檔…", title)
-        or string.format("正在下載《%s》…", title)
+    local dl_message
+    if is_update then
+        dl_message = is_local and string.format("正在更新《%s》閱讀檔…", title)
+            or string.format("正在更新下載《%s》…", title)
+    else
+        dl_message = is_local and string.format("正在產生《%s》閱讀檔…", title)
+            or string.format("正在下載《%s》…", title)
+    end
     if not is_local and source_info.download_waiting_note then
         dl_message = dl_message .. "\n" .. source_info.download_waiting_note
     end
 
     local download_dir = Settings:getDownloadDir()
-    local dest_path = Book.path(book, download_dir)
+    local group_by_source = Settings:getGroupBySource()
+    local target_dir = Book.targetDir(book, download_dir, group_by_source)
+    if group_by_source then
+        Book.ensureDir(target_dir)
+    end
+    local dest_path = (is_update and StringUtil.assertValidString(download_opts.target_path))
+            and download_opts.target_path
+        or Book.path(book, download_dir, group_by_source)
     local part_path = dest_path .. ".part"
     local pid_file = dest_path .. ".pid"
     local total_bytes = book.bytes or Book.parseSize(book.file_size)
@@ -51,7 +67,7 @@ function BookDialog.downloadBook(book, on_open_book, on_downloaded)
 
     return UIKit.runAsyncTask(deps, {
         message = dl_message,
-        require_online = not is_local,
+        require_online = need_online,
         watch = (not is_local) and {
             part_path = part_path,
             total_bytes = total_bytes,
@@ -64,7 +80,7 @@ function BookDialog.downloadBook(book, on_open_book, on_downloaded)
         end,
         work = function()
             if is_local then
-                return source:saveBook(book, dest_path, part_path)
+                return source:saveBook(book, dest_path, part_path, { overwrite = is_update })
             end
             local download_url, resolve_err, opts = source:resolveDownload(book)
             if not download_url then
@@ -74,20 +90,23 @@ function BookDialog.downloadBook(book, on_open_book, on_downloaded)
             opts.file_type = opts.file_type or book.file_type
             opts.part_path = part_path
             opts.pid_file = pid_file
-            return Http.download(download_url, Book.path(book, download_dir), opts)
+            opts.overwrite = is_update
+            return Http.download(download_url, dest_path, opts)
         end,
         on_done = function(completed, saved_path, dl_err)
             if not completed then
                 deps.UIManager:show(deps.InfoMessage:new {
-                    text = "已取消下載。",
+                    text = is_update and "已取消更新。" or "已取消下載。",
                     timeout = 2,
                 })
-                return nil, "已取消下載"
+                return nil, is_update and "已取消更新" or "已取消下載"
             end
             if not saved_path then
                 local friendly = UIKit.friendlyError(dl_err)
+                local fail_msg = is_update and ("更新失敗：\n" .. friendly .. "\n\n已保留原本的檔案。")
+                    or ("下載失敗：\n" .. friendly)
                 deps.UIManager:show(deps.InfoMessage:new {
-                    text = "下載失敗：\n" .. friendly,
+                    text = fail_msg,
                 })
                 return nil, dl_err
             end
@@ -101,12 +120,19 @@ function BookDialog.downloadBook(book, on_open_book, on_downloaded)
             if type(on_downloaded) == "function" then
                 on_downloaded(saved_path)
             end
-            deps.UIManager:show(deps.ConfirmBox:new {
-                text = string.format(
+            local done_msg = is_update
+                    and string.format(
+                        "更新完成！\n\n《%s》已覆蓋更新：\n%s",
+                        title,
+                        UIKit.shortenPath(saved_path, 48)
+                    )
+                or string.format(
                     "下載完成！\n\n《%s》已存入書櫃：\n%s",
                     title,
                     UIKit.shortenPath(saved_path, 48)
-                ),
+                )
+            deps.UIManager:show(deps.ConfirmBox:new {
+                text = done_msg,
                 ok_text = "立即閱讀",
                 cancel_text = "繼續找書",
                 ok_callback = function()
@@ -131,14 +157,14 @@ local function buildBookDetailViewClass(deps)
         },
     })
 
-    function View:startDownload()
+    function View:startDownload(download_opts)
         BookDialog.downloadBook(self.book, self.on_open_book, function(path)
             self.saved_path = path
             if type(self.on_downloaded) == "function" then
                 self.on_downloaded(path)
             end
             self:refresh()
-        end)
+        end, download_opts)
     end
 
     function View:buildLayout()
@@ -257,7 +283,7 @@ local function buildBookDetailViewClass(deps)
             table.insert(
                 btn_items,
                 UIKit.createButton(deps, {
-                    text = "重新下載",
+                    text = "重新下載（更新）",
                     width = content_w,
                     height = sc(48),
                     text_font_size = 19,
@@ -265,7 +291,7 @@ local function buildBookDetailViewClass(deps)
                     primary = false,
                     show_parent = self,
                     callback = function()
-                        self:startDownload()
+                        self:startDownload({ overwrite = true, target_path = self.saved_path })
                     end,
                 })
             )
@@ -388,7 +414,7 @@ function BookDialog.show(book, on_open_book, on_downloaded)
     local deps = UIKit.loadDeps()
     local View = buildBookDetailViewClass(deps)
     local existing_path = (book and not book.is_indirect)
-            and Book.existingPath(book, Settings:getDownloadDir())
+            and Book.existingPath(book, Settings:getDownloadDir(), Settings:getGroupBySource())
         or nil
     local view = View:new {
         book = book,

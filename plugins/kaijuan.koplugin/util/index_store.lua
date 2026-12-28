@@ -1,0 +1,216 @@
+-- 本地索引熱更新與安全載入工具（三重防呆：原子驗證寫入、版本＋時間嚴格比對、損毀靜默退回）
+local JSON = require("json")
+local Http = require("kaijuan.util.http")
+local StringUtil = require("kaijuan.util.stringutil")
+
+local IndexStore = {}
+
+local cache_dir_override = nil
+
+local function stripBom(body)
+    if type(body) ~= "string" then
+        return ""
+    end
+    return (body:gsub("^\239\187\191", ""))
+end
+
+local function ensureDir(dir)
+    if type(dir) ~= "string" or dir == "" then
+        return false
+    end
+    local ok_lfs, lfs = pcall(require, "lfs")
+    if ok_lfs and type(lfs) == "table" and type(lfs.mkdir) == "function" then
+        local cur = ""
+        for part in dir:gmatch("[^/\\]+") do
+            if cur == "" and dir:sub(1, 1) == "/" then
+                cur = "/" .. part
+            elseif cur == "" then
+                cur = part
+            else
+                cur = cur .. "/" .. part
+            end
+            lfs.mkdir(cur)
+        end
+        return true
+    end
+    os.execute('mkdir -p "' .. tostring(dir):gsub('"', '\\"') .. '" >/dev/null 2>&1')
+    return true
+end
+
+function IndexStore._setCacheDirForTest(dir)
+    cache_dir_override = dir
+end
+
+function IndexStore.getCacheDir()
+    if StringUtil.assertValidString(cache_dir_override) then
+        return cache_dir_override
+    end
+    local ok_ds, DataStorage = pcall(require, "datastorage")
+    if ok_ds and type(DataStorage) == "table" and type(DataStorage.getSettingsDir) == "function" then
+        return DataStorage:getSettingsDir() .. "/kaijuan_indexes"
+    end
+    return "./kaijuan_indexes"
+end
+
+function IndexStore.cachePath(rel_name)
+    return IndexStore.getCacheDir() .. "/" .. tostring(rel_name)
+end
+
+local function readFile(path)
+    if not StringUtil.assertValidString(path) then
+        return nil
+    end
+    local fh = io.open(path, "rb")
+    if not fh then
+        return nil
+    end
+    local body = fh:read("*a")
+    fh:close()
+    return body
+end
+
+-- 解析索引 JSON 並提取驗證後之 metadata
+function IndexStore.validateJson(body, opts)
+    opts = opts or {}
+    if type(body) ~= "string" or body == "" then
+        return nil, nil, "索引內容為空"
+    end
+    local ok, decoded = pcall(JSON.decode, stripBom(body))
+    if not ok or type(decoded) ~= "table" then
+        return nil, nil, "索引 JSON 解析失敗"
+    end
+
+    -- 陣列型資料檔（例如 moj_law/laws_core.json）
+    if opts.is_array then
+        if #decoded == 0 then
+            return nil, nil, "索引資料筆數為 0"
+        end
+        return decoded, {
+            schema_version = nil,
+            generated_at = "",
+            count = #decoded,
+        },
+            nil
+    end
+
+    local schema = tonumber(decoded.schema_version)
+    if not schema then
+        return nil, nil, "索引缺少 schema_version"
+    end
+    local count = 0
+    if type(decoded.items) == "table" then
+        count = #decoded.items
+    elseif type(decoded.core) == "table" and tonumber(decoded.core.count) then
+        count = tonumber(decoded.core.count)
+    elseif tonumber(decoded.total_active) then
+        count = tonumber(decoded.total_active)
+    elseif tonumber(decoded.total) then
+        count = tonumber(decoded.total)
+    end
+    if count <= 0 then
+        return nil, nil, "索引資料筆數為 0"
+    end
+    local generated_at = StringUtil.assertValidString(decoded.generated_at) and decoded.generated_at or ""
+    return decoded, {
+        schema_version = schema,
+        generated_at = generated_at,
+        count = count,
+    },
+        nil
+end
+
+-- 統一載入輔助函式：同時比對「外掛內建檔」與「熱更新快取檔」
+-- 僅在快取檔解析成功、schema_version 相符、且 generated_at 嚴格大於內建檔時才採用快取
+-- 回傳 body, source ("cache"|"builtin"), meta
+function IndexStore.loadBest(opts)
+    opts = opts or {}
+    local builtin_body = readFile(opts.builtin_path)
+    local cache_body = readFile(opts.cache_path)
+
+    local builtin_ok, builtin_meta = nil, nil
+    if builtin_body then
+        builtin_ok, builtin_meta = IndexStore.validateJson(builtin_body, { is_array = opts.is_array })
+    end
+
+    if cache_body then
+        local cache_ok, cache_meta = IndexStore.validateJson(cache_body, { is_array = opts.is_array })
+        if cache_ok and cache_meta then
+            if not builtin_ok then
+                -- 無可用內建檔時才直接採用合法快取
+                return cache_body, "cache", cache_meta
+            end
+            if opts.is_array then
+                -- 搭配 manifest 更新之陣列檔，由 opts.allow_cache_when_array 控制是否採用
+                if opts.allow_cache_when_array == true then
+                    return cache_body, "cache", cache_meta
+                end
+            else
+                local same_schema = (cache_meta.schema_version == builtin_meta.schema_version)
+                local newer = (cache_meta.generated_at ~= "")
+                    and (builtin_meta.generated_at == "" or cache_meta.generated_at > builtin_meta.generated_at)
+                if same_schema and newer then
+                    return cache_body, "cache", cache_meta
+                end
+            end
+        end
+    end
+
+    if builtin_body and builtin_ok then
+        return builtin_body, "builtin", builtin_meta
+    end
+    return nil, nil, nil
+end
+
+-- 原子寫入並驗證遠端索引：寫入 .part → JSON + schema_version + count > 0 驗證 → os.rename 覆蓋
+-- 回傳 ok, meta, err
+function IndexStore.updateRemoteIndex(rel_name, url, opts)
+    opts = opts or {}
+    local cache_path = IndexStore.cachePath(rel_name)
+    local parent = cache_path:match("^(.*)[/\\][^/\\]+$")
+    if parent then
+        ensureDir(parent)
+    end
+    local part_path = cache_path .. ".part"
+    os.remove(part_path)
+
+    local body, http_err, status = Http.getBody(url, { timeout = opts.timeout or 20 })
+    if not body or (status and status >= 400) then
+        os.remove(part_path)
+        return false, nil, http_err or string.format("伺服器回應錯誤（HTTP %s）", tostring(status))
+    end
+
+    local decoded, meta, val_err = IndexStore.validateJson(body, { is_array = opts.is_array })
+    if not decoded then
+        os.remove(part_path)
+        return false, nil, val_err or "索引驗證失敗"
+    end
+
+    if opts.expected_schema and not opts.is_array and meta.schema_version ~= opts.expected_schema then
+        os.remove(part_path)
+        return false, nil, string.format(
+            "索引版本不相符（遠端 v%s，需要 v%s）",
+            tostring(meta.schema_version),
+            tostring(opts.expected_schema)
+        )
+    end
+
+    local fh, ferr = io.open(part_path, "wb")
+    if not fh then
+        return false, nil, "無法寫入暫存檔：" .. tostring(ferr)
+    end
+    local ok_w, werr = fh:write(body)
+    fh:close()
+    if not ok_w then
+        os.remove(part_path)
+        return false, nil, "寫入暫存檔失敗：" .. tostring(werr)
+    end
+
+    local ok_mv, mv_err = os.rename(part_path, cache_path)
+    if not ok_mv then
+        os.remove(part_path)
+        return false, nil, "無法更新快取檔：" .. tostring(mv_err)
+    end
+    return true, meta, nil
+end
+
+return IndexStore

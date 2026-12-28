@@ -27083,8 +27083,8 @@ msgid "Use folder"
 msgstr "使用此資料夾"
 
 #: plugins/kaijuan.koplugin/_meta.lua:4 plugins/kaijuan.koplugin/kaijuan.lua:84
-msgid "開卷書房"
-msgstr "開卷書房"
+msgid "開卷文獻庫"
+msgstr "開卷文獻庫"
 
 #: plugins/kaijuan.koplugin/_meta.lua:5
 msgid ""
@@ -27095,9 +27095,9 @@ msgstr ""
 "書館、臺灣政府書庫與自訂 OPDS 書庫。"
 
 #: plugins/kaijuan.koplugin/kaijuan.lua:30
-msgid "開卷書房：開啟書房"
-msgstr "開卷書房：開啟書房"
+msgid "開卷文獻庫：開啟文獻庫"
+msgstr "開卷文獻庫：開啟文獻庫"
 
 #: plugins/kaijuan.koplugin/kaijuan.lua:36
-msgid "開卷書房：搜尋合法中文書"
-msgstr "開卷書房：搜尋合法中文書"
+msgid "開卷文獻庫：搜尋合法中文書"
+msgstr "開卷文獻庫：搜尋合法中文書"

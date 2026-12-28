@@ -6,7 +6,7 @@ local StringUtil = require("kaijuan.util.stringutil")
 local Settings = {}
 
 local DEFAULT_FILE_TYPES = { "epub", "mobi", "pdf", "txt" }
-local DEFAULT_SOURCES = { "epubtw", "wikisource", "gutenberg", "archive", "datagov" }
+local DEFAULT_SOURCES = { "epubtw", "wikisource", "gutenberg", "archive", "datagov", "moj_law", "cbeta" }
 
 local instance = nil
 local settings_path = nil
@@ -116,6 +116,20 @@ function Settings:setDownloadDir(dir)
     getStore():saveSetting("download_dir", dir)
     self:save()
     return true
+end
+
+-- 是否依書源自動建立子資料夾存放下載書檔（預設開啟）
+function Settings:getGroupBySource()
+    local val = getStore():readSetting("group_by_source")
+    if val == nil then
+        return true
+    end
+    return val == true
+end
+
+function Settings:setGroupBySource(enabled)
+    getStore():saveSetting("group_by_source", enabled == true)
+    self:save()
 end
 
 function Settings:resetDownloadDir()

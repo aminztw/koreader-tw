@@ -16,7 +16,7 @@ end
 function MainMenu.subMenuItems(on_open_book)
     return {
         {
-            text = "開啟開卷書房",
+            text = "開啟開卷文獻庫",
             callback = function()
                 MainMenu.openHome(on_open_book)
             end,

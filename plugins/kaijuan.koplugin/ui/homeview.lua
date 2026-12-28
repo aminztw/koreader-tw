@@ -268,9 +268,49 @@ local function buildHomeViewClass(deps)
         })
     end
 
+    function View:updateLocalIndexes()
+        return UIKit.runAsyncTask(deps, {
+            message = "正在更新本地書庫索引…",
+            require_online = true,
+            work = function()
+                local DataGov = require("kaijuan.api.datagov")
+                local MojLaw = require("kaijuan.api.moj_law")
+                local Cbeta = require("kaijuan.api.cbeta")
+                local lines = {}
+                local ok_cnt = 0
+                for __, job in ipairs({
+                    { name = "臺灣政府書庫", fn = DataGov.updateLocalIndex },
+                    { name = "全國法規資料庫", fn = MojLaw.updateLocalIndex },
+                    { name = "CBETA 佛典", fn = Cbeta.updateLocalIndex },
+                }) do
+                    local ok, meta, err = job.fn()
+                    if ok and meta then
+                        ok_cnt = ok_cnt + 1
+                        local date_str = (meta.generated_at and meta.generated_at ~= "")
+                                and (" · " .. meta.generated_at:sub(1, 10))
+                            or ""
+                        table.insert(lines, string.format("✓ %s：%d 筆%s", job.name, meta.count or 0, date_str))
+                    else
+                        table.insert(lines, string.format("× %s：%s", job.name, UIKit.friendlyError(err)))
+                    end
+                end
+                return ok_cnt, table.concat(lines, "\n")
+            end,
+            on_done = function(completed, ok_cnt, summary)
+                if not completed then
+                    return
+                end
+                local header = (ok_cnt and ok_cnt > 0) and "本地索引更新結果：\n\n" or "更新本地索引失敗：\n\n"
+                deps.UIManager:show(deps.InfoMessage:new {
+                    text = header .. tostring(summary or ""),
+                })
+            end,
+        })
+    end
+
     function View:checkForUpdate()
         return UIKit.runAsyncTask(deps, {
-            message = "正在檢查開卷書房最新版本…",
+            message = "正在檢查開卷文獻庫最新版本…",
             require_online = true,
             work = function()
                 return Updater.check()
@@ -325,7 +365,7 @@ local function buildHomeViewClass(deps)
             {
                 id = "settings",
                 icon = "appbar.settings",
-                text = "書房設定",
+                text = "文獻庫設定",
                 callback = function()
                     SettingsDialog.show(function()
                         self:refresh()
@@ -347,6 +387,14 @@ local function buildHomeViewClass(deps)
             })
         end
         table.insert(items, {
+            id = "update_indexes",
+            icon = "appbar.download",
+            text = "更新本地索引",
+            callback = function()
+                self:updateLocalIndexes()
+            end,
+        })
+        table.insert(items, {
             id = "check_update",
             icon = "appbar.rotation",
             text = "檢查外掛更新",
@@ -357,7 +405,7 @@ local function buildHomeViewClass(deps)
         table.insert(items, {
             id = "exit",
             icon = "close",
-            text = "關閉開卷書房",
+            text = "關閉開卷文獻庫",
             callback = function()
                 UIKit.closeAllScreens(deps)
             end,
@@ -681,7 +729,7 @@ local function buildHomeViewClass(deps)
                 content_w = content_w,
                 title = "尚未新增私人書庫",
                 body = "如果你平常有用 Calibre、Calibre-Web、Kavita 或 Komga 整理電子書，"
-                    .. "可以把 OPDS 網址加進來，直接在開卷書房逛書庫與下載。",
+                    .. "可以把 OPDS 網址加進來，直接在開卷文獻庫逛書庫與下載。",
                 top_span = sc(16),
                 padding = sc(22),
                 show_parent = self,
@@ -800,7 +848,7 @@ local function buildHomeViewClass(deps)
 
         local header_block = UIKit.createHeader(deps, {
             content_w = content_w,
-            title = "開卷書房",
+            title = "開卷文獻庫",
             subtitle = string.format("免費合法中文書 · 已啟用 %d 個書源", enabled_count),
             show_parent = self,
             right_buttons = {

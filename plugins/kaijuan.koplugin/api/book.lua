@@ -6,6 +6,63 @@ local Book = {}
 
 local UNITS = { [""] = 1, k = 1024, m = 1024 * 1024, g = 1024 * 1024 * 1024 }
 
+Book.SOURCE_FOLDERS = {
+    datagov = "臺灣政府書庫",
+    moj_law = "全國法規資料庫",
+    cbeta = "CBETA佛典",
+    epubtw = "寶島書庫",
+    wikisource = "維基文庫",
+    gutenberg = "古騰堡中文書庫",
+    archive = "公開數位圖書館",
+}
+
+local function ensureDir(dir)
+    if type(dir) ~= "string" or dir == "" then
+        return false
+    end
+    local ok_lfs, lfs = pcall(require, "lfs")
+    if ok_lfs and type(lfs) == "table" and type(lfs.mkdir) == "function" then
+        local cur = ""
+        for part in dir:gmatch("[^/\\]+") do
+            if cur == "" and dir:sub(1, 1) == "/" then
+                cur = "/" .. part
+            elseif cur == "" then
+                cur = part
+            else
+                cur = cur .. "/" .. part
+            end
+            lfs.mkdir(cur)
+        end
+        return true
+    end
+    os.execute('mkdir -p "' .. tostring(dir):gsub('"', '\\"') .. '" >/dev/null 2>&1')
+    return true
+end
+
+Book.ensureDir = ensureDir
+
+function Book.sourceFolderName(source)
+    if not StringUtil.assertValidString(source) then
+        return nil
+    end
+    if Book.SOURCE_FOLDERS[source] then
+        return Book.SOURCE_FOLDERS[source]
+    end
+    local cleaned = ZhUtil.cleanFileName(source)
+    return cleaned ~= "" and cleaned or nil
+end
+
+function Book.targetDir(book, folder, group_by_source)
+    local base = (folder or "."):gsub("/+$", "")
+    if group_by_source and type(book) == "table" then
+        local sub = Book.sourceFolderName(book.source)
+        if sub then
+            return base .. "/" .. sub
+        end
+    end
+    return base
+end
+
 function Book.new(source, fields, fallback_title)
     local book = { source = source }
     for k, v in pairs(fields or {}) do
@@ -52,17 +109,12 @@ function Book.fileName(book)
     return base .. "." .. ext
 end
 
-function Book.path(book, folder)
-    local dir = (folder or "."):gsub("/+$", "")
+function Book.path(book, folder, group_by_source)
+    local dir = Book.targetDir(book, folder, group_by_source)
     return dir .. "/" .. Book.fileName(book)
 end
 
--- 檢查下載資料夾中是否已有非空同名書檔；有則回傳完整路徑，否則回傳 nil
-function Book.existingPath(book, folder)
-    if type(book) ~= "table" then
-        return nil
-    end
-    local path = Book.path(book, folder)
+local function nonEmptyFile(path)
     local f = io.open(path, "rb")
     if not f then
         return nil
@@ -73,6 +125,20 @@ function Book.existingPath(book, folder)
         return path
     end
     return nil
+end
+
+-- 檢查下載資料夾中是否已有非空同名書檔（開啟子資料夾時向下相容舊版根目錄）
+function Book.existingPath(book, folder, group_by_source)
+    if type(book) ~= "table" then
+        return nil
+    end
+    if group_by_source then
+        local grouped = nonEmptyFile(Book.path(book, folder, true))
+        if grouped then
+            return grouped
+        end
+    end
+    return nonEmptyFile(Book.path(book, folder, false))
 end
 
 return Book
