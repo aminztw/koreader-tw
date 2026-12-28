@@ -21246,6 +21246,10 @@ msgstr "SSH 伺服器已停止。所有已建立的連線將持續保留直到�
 msgid "Choose SSH port"
 msgstr "選擇 SSH 連接埠"
 
+#: plugins/SSH.koplugin/main.lua:282
+msgid "Choose SSH bind IP"
+msgstr "選擇 SSH 繫結 IP"
+
 #: plugins/SSH.koplugin/main.lua:293 plugins/SSH.koplugin/main.lua:302
 msgid "SSH server"
 msgstr "SSH 伺服器"
@@ -21253,6 +21257,14 @@ msgstr "SSH 伺服器"
 #: plugins/SSH.koplugin/main.lua:315
 msgid "SSH port: %1"
 msgstr "SSH 連接埠：%1"
+
+#: plugins/SSH.koplugin/main.lua:366
+msgid "All interfaces (0.0.0.0)"
+msgstr "所有網路介面（0.0.0.0）"
+
+#: plugins/SSH.koplugin/main.lua:367
+msgid "SSH bind IP: %1"
+msgstr "SSH 繫結 IP：%1"
 
 #: plugins/SSH.koplugin/main.lua:324
 msgid "SSH public key"
