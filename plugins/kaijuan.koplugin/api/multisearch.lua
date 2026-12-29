@@ -54,7 +54,8 @@ function MultiSearch.search(query, opts)
         if source then
             local source_had_error = nil
             local source_got_results = false
-            for __, q in ipairs(queries) do
+            local run_queries = (source.SELF_EXPANDS_ZH == true) and { trimmed } or queries
+            for __, q in ipairs(run_queries) do
                 local found_books, err, next_page, found_folders = source:search(q, opts.page or 1)
                 if found_books then
                     source_got_results = true

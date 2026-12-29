@@ -6,7 +6,17 @@ local StringUtil = require("kaijuan.util.stringutil")
 local Settings = {}
 
 local DEFAULT_FILE_TYPES = { "epub", "mobi", "pdf", "txt" }
-local DEFAULT_SOURCES = { "epubtw", "wikisource", "gutenberg", "archive", "datagov", "moj_law", "cbeta" }
+local DEFAULT_SOURCES = {
+    "epubtw",
+    "wikisource",
+    "gutenberg",
+    "archive",
+    "datagov",
+    "moj_law",
+    "moex",
+    "openmuseum",
+    "cbeta",
+}
 
 local instance = nil
 local settings_path = nil
@@ -376,6 +386,148 @@ function Settings:removeDataGovDataset(id)
         end
     end
     getStore():saveSetting("datagov_datasets", list)
+    self:save()
+end
+
+-- 介面色彩模式："auto"（彩色閱讀器啟用柔和彩墨，黑白機維持高對比黑白）| "bw"（強制純黑白）
+function Settings:getColorUI()
+    local mode = getStore():readSetting("color_ui")
+    if mode == "bw" then
+        return "bw"
+    end
+    return "auto"
+end
+
+-- 常逛分類收藏（固定順序，上限 8 筆，依 source_id + url 識別）
+local MAX_PINNED_SHELVES = 8
+
+local function normalizeShelfEntry(entry)
+    return {
+        source_id = StringUtil.trim(tostring(entry.source_id or "")),
+        url = StringUtil.trim(tostring(entry.url or "")),
+        title = StringUtil.trim(tostring(entry.title or "")),
+        source_name = StringUtil.trim(tostring(entry.source_name or "")),
+    }
+end
+
+function Settings:getPinnedShelves()
+    local saved = getStore():readSetting("pinned_shelves")
+    if type(saved) ~= "table" then
+        return {}
+    end
+    local out = {}
+    for __, item in ipairs(saved) do
+        if type(item) == "table" then
+            local entry = normalizeShelfEntry(item)
+            if entry.source_id ~= "" then
+                table.insert(out, entry)
+            end
+        end
+    end
+    return out
+end
+
+function Settings:isShelfPinned(source_id, url)
+    local clean_sid = StringUtil.trim(tostring(source_id or ""))
+    local clean_url = StringUtil.trim(tostring(url or ""))
+    if clean_sid == "" then
+        return false
+    end
+    for __, entry in ipairs(self:getPinnedShelves()) do
+        if entry.source_id == clean_sid and entry.url == clean_url then
+            return true
+        end
+    end
+    return false
+end
+
+function Settings:addPinnedShelf(entry)
+    if type(entry) ~= "table" then
+        return nil, "分類設定無效"
+    end
+    local normalized = normalizeShelfEntry(entry)
+    if normalized.source_id == "" then
+        return nil, "缺少書源識別碼"
+    end
+    local list = self:getPinnedShelves()
+    for i, existing in ipairs(list) do
+        if existing.source_id == normalized.source_id and existing.url == normalized.url then
+            -- 原地更新標題與書源名，維持固定順序以利電子紙肌肉記憶
+            list[i].title = normalized.title
+            list[i].source_name = normalized.source_name
+            getStore():saveSetting("pinned_shelves", list)
+            self:save()
+            return list[i], nil
+        end
+    end
+    if #list >= MAX_PINNED_SHELVES then
+        return nil, "最多可收藏 8 個常逛分類，請先移除不需要的項目"
+    end
+    table.insert(list, normalized)
+    getStore():saveSetting("pinned_shelves", list)
+    self:save()
+    return normalized, nil
+end
+
+function Settings:removePinnedShelf(source_id, url)
+    local clean_sid = StringUtil.trim(tostring(source_id or ""))
+    local clean_url = StringUtil.trim(tostring(url or ""))
+    if clean_sid == "" then
+        return
+    end
+    local list = {}
+    for __, existing in ipairs(self:getPinnedShelves()) do
+        if not (existing.source_id == clean_sid and existing.url == clean_url) then
+            table.insert(list, existing)
+        end
+    end
+    getStore():saveSetting("pinned_shelves", list)
+    self:save()
+end
+
+function Settings:clearPinnedShelves()
+    getStore():saveSetting("pinned_shelves", {})
+    self:save()
+end
+
+-- 上次瀏覽分類紀錄
+function Settings:getLastShelf()
+    local saved = getStore():readSetting("last_shelf")
+    if type(saved) ~= "table" then
+        return nil
+    end
+    local entry = normalizeShelfEntry(saved)
+    if entry.source_id == "" then
+        return nil
+    end
+    entry.visited_at = tonumber(saved.visited_at) or 0
+    return entry
+end
+
+function Settings:setLastShelf(entry)
+    if type(entry) ~= "table" then
+        return nil
+    end
+    local normalized = normalizeShelfEntry(entry)
+    if normalized.source_id == "" then
+        return nil
+    end
+    normalized.visited_at = tonumber(entry.visited_at) or os.time()
+    getStore():saveSetting("last_shelf", normalized)
+    self:save()
+    return normalized
+end
+
+function Settings:clearLastShelf()
+    getStore():saveSetting("last_shelf", nil)
+    self:save()
+end
+
+function Settings:setColorUI(mode)
+    if mode ~= "bw" then
+        mode = "auto"
+    end
+    getStore():saveSetting("color_ui", mode)
     self:save()
 end
 

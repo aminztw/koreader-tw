@@ -42,9 +42,7 @@ function BookDialog.downloadBook(book, on_open_book, on_downloaded, download_opt
     local download_dir = Settings:getDownloadDir()
     local group_by_source = Settings:getGroupBySource()
     local target_dir = Book.targetDir(book, download_dir, group_by_source)
-    if group_by_source then
-        Book.ensureDir(target_dir)
-    end
+    Book.ensureDir(target_dir)
     local dest_path = (is_update and StringUtil.assertValidString(download_opts.target_path))
             and download_opts.target_path
         or Book.path(book, download_dir, group_by_source)
@@ -64,6 +62,23 @@ function BookDialog.downloadBook(book, on_open_book, on_downloaded, download_opt
         })
         return nil, "剩餘空間不足"
     end
+
+    local probe_path = target_dir .. "/.kaijuan_write_probe_" .. tostring(os.time())
+    local probe_fh, probe_err = io.open(probe_path, "wb")
+    if not probe_fh then
+        deps.UIManager:show(deps.InfoMessage:new {
+            text = string.format(
+                "無法寫入下載資料夾，已取消下載。\n\n位置：%s\n原因：%s\n\n"
+                    .. "若為 Android 閱讀器，請先至「系統設定 → 應用程式 → KOReader → 權限」"
+                    .. "開啟「所有檔案存取權限」，或在「文獻庫設定 → 下載資料夾」改選可寫入的目錄。",
+                UIKit.shortenPath(target_dir, 44),
+                UIKit.friendlyError(probe_err)
+            ),
+        })
+        return nil, "無法寫入下載資料夾：" .. tostring(probe_err)
+    end
+    probe_fh:close()
+    os.remove(probe_path)
 
     return UIKit.runAsyncTask(deps, {
         message = dl_message,
@@ -239,13 +254,58 @@ local function buildBookDetailViewClass(deps)
             {
                 padding = card_pad,
                 bordersize = sc(2),
-                color = deps.Blitbuffer.COLOR_BLACK,
+                color = UIKit.getSourceColor(deps, book.source) or UIKit.getTheme(deps).border_strong,
             }
         )
 
         -- 底部全寬動作按鈕（避免文字被壓縮）
         local btn_items = { align = "center" }
-        if book.is_indirect then
+        local multi_atts = (type(book.multi_attachments) == "table" and #book.multi_attachments > 0)
+                and book.multi_attachments
+            or book.moex_attachments
+        if type(multi_atts) == "table" and #multi_atts > 0 then
+            local dl_dir = Settings:getDownloadDir()
+            local grp = Settings:getGroupBySource()
+            for idx, att in ipairs(multi_atts) do
+                local chosen = att
+                local existing = Book.existingPath(chosen.book, dl_dir, grp)
+                local btn_text = existing and (chosen.read_label or ("閱讀" .. tostring(chosen.label)))
+                    or (chosen.action_label or ("下載" .. tostring(chosen.label)))
+                local is_primary = (chosen.highlight == true) or (idx == 1 and not existing)
+                local btn_tone = (chosen.highlight == true) and "accent" or (existing and "success" or nil)
+                table.insert(
+                    btn_items,
+                    UIKit.createButton(deps, {
+                        text = btn_text,
+                        width = content_w,
+                        height = sc(48),
+                        text_font_size = 19,
+                        min_font_size = 16,
+                        primary = is_primary,
+                        tone = btn_tone,
+                        show_parent = self,
+                        callback = function()
+                            local cur_existing = Book.existingPath(chosen.book, dl_dir, grp)
+                            if cur_existing then
+                                if type(self.on_open_book) == "function" then
+                                    self.on_open_book(cur_existing)
+                                end
+                            else
+                                BookDialog.downloadBook(chosen.book, self.on_open_book, function(path)
+                                    if type(self.on_downloaded) == "function" then
+                                        self.on_downloaded(path)
+                                    end
+                                    self:refresh()
+                                end)
+                            end
+                        end,
+                    })
+                )
+                if idx < #multi_atts then
+                    table.insert(btn_items, deps.VerticalSpan:new { width = sc(8) })
+                end
+            end
+        elseif book.is_indirect then
             table.insert(
                 btn_items,
                 UIKit.createButton(deps, {
@@ -271,6 +331,7 @@ local function buildBookDetailViewClass(deps)
                     text_font_size = 20,
                     min_font_size = 17,
                     primary = true,
+                    tone = "success",
                     show_parent = self,
                     callback = function()
                         if type(self.on_open_book) == "function" then
@@ -338,7 +399,7 @@ local function buildBookDetailViewClass(deps)
             align = "center",
             deps.LineWidget:new {
                 dimen = deps.Geom:new { w = content_w, h = sc(1) },
-                background = deps.Blitbuffer.COLOR_DARK_GRAY,
+                background = UIKit.getTheme(deps).divider,
             },
             deps.VerticalSpan:new { width = sc(10) },
             deps.VerticalGroup:new(btn_items),

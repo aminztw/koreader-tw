@@ -9,6 +9,8 @@ local UNITS = { [""] = 1, k = 1024, m = 1024 * 1024, g = 1024 * 1024 * 1024 }
 Book.SOURCE_FOLDERS = {
     datagov = "臺灣政府書庫",
     moj_law = "全國法規資料庫",
+    moex = "考選部歷屆試題",
+    openmuseum = "開放博物館",
     cbeta = "CBETA佛典",
     epubtw = "寶島書庫",
     wikisource = "維基文庫",
@@ -16,11 +18,18 @@ Book.SOURCE_FOLDERS = {
     archive = "公開數位圖書館",
 }
 
+local function shellQuote(str)
+    return "'" .. tostring(str):gsub("'", "'\\''") .. "'"
+end
+
 local function ensureDir(dir)
     if type(dir) ~= "string" or dir == "" then
         return false
     end
-    local ok_lfs, lfs = pcall(require, "lfs")
+    local ok_lfs, lfs = pcall(require, "libs/libkoreader-lfs")
+    if not (ok_lfs and type(lfs) == "table" and type(lfs.mkdir) == "function") then
+        ok_lfs, lfs = pcall(require, "lfs")
+    end
     if ok_lfs and type(lfs) == "table" and type(lfs.mkdir) == "function" then
         local cur = ""
         for part in dir:gmatch("[^/\\]+") do
@@ -35,7 +44,7 @@ local function ensureDir(dir)
         end
         return true
     end
-    os.execute('mkdir -p "' .. tostring(dir):gsub('"', '\\"') .. '" >/dev/null 2>&1')
+    os.execute("mkdir -p " .. shellQuote(dir) .. " >/dev/null 2>&1")
     return true
 end
 
@@ -54,6 +63,17 @@ end
 
 function Book.targetDir(book, folder, group_by_source)
     local base = (folder or "."):gsub("/+$", "")
+    if type(book) == "table" and StringUtil.assertValidString(book.custom_subdir) then
+        local safe_parts = {}
+        for part in tostring(book.custom_subdir):gmatch("[^/\\]+") do
+            if part ~= "" and part ~= "." and part ~= ".." then
+                table.insert(safe_parts, part)
+            end
+        end
+        if #safe_parts > 0 then
+            return base .. "/" .. table.concat(safe_parts, "/")
+        end
+    end
     if group_by_source and type(book) == "table" then
         local sub = Book.sourceFolderName(book.source)
         if sub then

@@ -167,9 +167,170 @@ function UIKit.fitButtonFontSize(deps, text, btn_w, initial_size, min_size, bold
     return min_size
 end
 
+local SOURCE_COLOR_HEX = {
+    datagov = "#1A5FA8",
+    moj_law = "#2C5266",
+    moex = "#C0392B",
+    openmuseum = "#2E6F65",
+    epubtw = "#9A5B1F",
+    wikisource = "#16806E",
+    gutenberg = "#5652A3",
+    archive = "#6E4C9E",
+    cbeta = "#A3681C",
+    _default = "#4A6572",
+}
+
+local function resolveColor(bb, hex, fallback)
+    if bb and type(bb.colorFromString) == "function" then
+        local ok, color = pcall(bb.colorFromString, hex)
+        -- Do NOT compare FFI ColorRGB32 cdata with nil (`color ~= nil`),
+        -- because Blitbuffer's ColorRGB32.__eq crashes when rhs is nil.
+        if ok and color then
+            return color
+        end
+    end
+    return fallback
+end
+
+function UIKit.isColorUIEnabled(deps)
+    if not deps or not deps.Blitbuffer or type(deps.Blitbuffer.colorFromString) ~= "function" then
+        return false
+    end
+    local ok_s, Settings = pcall(require, "kaijuan.settings.settings")
+    if ok_s and Settings and type(Settings.getColorUI) == "function" then
+        local ok_mode, mode = pcall(Settings.getColorUI, Settings)
+        if ok_mode and mode == "bw" then
+            return false
+        end
+    end
+    local dev = deps.Device
+    if not dev then
+        return false
+    end
+    if dev.screen and type(dev.screen.isColorEnabled) == "function" then
+        return dev.screen:isColorEnabled() == true
+    end
+    if type(dev.hasColorScreen) == "function" then
+        return dev:hasColorScreen() == true
+    end
+    return false
+end
+
+function UIKit.getTheme(deps)
+    local bb = deps and deps.Blitbuffer or {}
+    if not UIKit.isColorUIEnabled(deps) then
+        return {
+            is_color = false,
+            text = bb.COLOR_BLACK,
+            bg = bb.COLOR_WHITE,
+            border = bb.COLOR_DARK_GRAY,
+            border_strong = bb.COLOR_BLACK,
+            divider = bb.COLOR_DARK_GRAY,
+            primary = bb.COLOR_BLACK,
+            primary_bg = nil,
+            accent = bb.COLOR_BLACK,
+            accent_bg = nil,
+            success = bb.COLOR_BLACK,
+            success_bg = nil,
+            notice_bg = bb.COLOR_LIGHT_GRAY,
+            chip_bg = nil,
+            source_colors = {},
+            brand = nil,
+            gold_bg = nil,
+        }
+    end
+    local source_colors = {}
+    for k, hex in pairs(SOURCE_COLOR_HEX) do
+        source_colors[k] = resolveColor(bb, hex, bb.COLOR_BLACK)
+    end
+    return {
+        is_color = true,
+        text = bb.COLOR_BLACK,
+        bg = bb.COLOR_WHITE,
+        brand = resolveColor(bb, "#1A5FA8", bb.COLOR_BLACK),
+        border = resolveColor(bb, "#7A8B99", bb.COLOR_DARK_GRAY),
+        border_strong = resolveColor(bb, "#1A5FA8", bb.COLOR_BLACK),
+        divider = resolveColor(bb, "#8FA3B3", bb.COLOR_DARK_GRAY),
+        primary = resolveColor(bb, "#1A5FA8", bb.COLOR_BLACK),
+        primary_bg = resolveColor(bb, "#CBE2F6", bb.COLOR_WHITE),
+        accent = resolveColor(bb, "#C0392B", bb.COLOR_BLACK),
+        accent_bg = resolveColor(bb, "#FAD6C4", bb.COLOR_WHITE),
+        success = resolveColor(bb, "#1B7A5E", bb.COLOR_BLACK),
+        success_bg = resolveColor(bb, "#C8EAD6", bb.COLOR_WHITE),
+        notice_bg = resolveColor(bb, "#DDEBF8", bb.COLOR_LIGHT_GRAY),
+        chip_bg = resolveColor(bb, "#ECF2F7", bb.COLOR_WHITE),
+        gold_bg = resolveColor(bb, "#F9ECC2", bb.COLOR_LIGHT_GRAY),
+        source_colors = source_colors,
+    }
+end
+
+-- 使用 FrameContainer 繪製真彩 RGB32 色條（LineWidget 內部走 paintRect 會被轉成灰階）
+function UIKit.createColorBar(deps, width, height, color, radius)
+    return deps.FrameContainer:new {
+        width = width,
+        height = height,
+        bordersize = 0,
+        padding = 0,
+        margin = 0,
+        radius = radius or 0,
+        background = color,
+        deps.CenterContainer:new {
+            dimen = deps.Geom:new { w = width, h = height },
+            deps.HorizontalSpan:new { width = width },
+        },
+    }
+end
+
+-- 緊湊圓角狀態微膠囊（彩機使用柔和真彩底＋純黑粗字；黑白機使用細黑框白底＋純黑粗字）
+function UIKit.createStatusBadge(deps, text, tone)
+    local sc = deps.sc
+    local bb = deps.Blitbuffer
+    local theme = UIKit.getTheme(deps)
+    local bg = bb.COLOR_WHITE
+    local border_size = sc(1)
+    local border_color = bb.COLOR_BLACK
+    if theme.is_color then
+        border_size = 0
+        if tone == "success" then
+            bg = theme.success_bg
+        elseif tone == "accent" then
+            bg = theme.accent_bg
+        elseif tone == "gold" then
+            bg = theme.gold_bg
+        else
+            bg = theme.primary_bg
+        end
+    end
+    return deps.FrameContainer:new {
+        padding_left = sc(6),
+        padding_right = sc(6),
+        padding_top = sc(1),
+        padding_bottom = sc(1),
+        bordersize = border_size,
+        color = border_color,
+        background = bg,
+        radius = sc(10),
+        deps.TextWidget:new {
+            text = tostring(text or ""),
+            face = deps.getFace(14, true),
+            bold = true,
+            fgcolor = bb.COLOR_BLACK,
+        },
+    }
+end
+
+function UIKit.getSourceColor(deps, source_id)
+    local theme = UIKit.getTheme(deps)
+    if not theme.is_color then
+        return nil
+    end
+    return theme.source_colors[source_id] or theme.source_colors._default
+end
+
 function UIKit.createButton(deps, opts)
     opts = opts or {}
     local sc = deps.sc
+    local theme = UIKit.getTheme(deps)
     local is_primary = opts.primary == true
     local bold = (opts.bold ~= false)
     local pad_h = opts.padding_h or sc(10)
@@ -178,29 +339,67 @@ function UIKit.createButton(deps, opts)
     local min_size = opts.min_font_size or 14
     local chosen_size = UIKit.fitButtonFontSize(deps, opts.text or "", opts.width, initial_size, min_size, bold, pad_h)
 
-    return deps.Button:new {
+    local btn_preselect = is_primary
+    local btn_bg = nil
+    local btn_border = opts.border_color or deps.Blitbuffer.COLOR_BLACK
+    local btn_bsize = opts.bordersize or sc(1)
+
+    if theme.is_color then
+        btn_preselect = false
+        local tone = opts.tone
+        if tone == "accent" then
+            btn_bg = theme.accent_bg
+            btn_border = theme.accent
+            btn_bsize = opts.bordersize or sc(2)
+        elseif tone == "success" then
+            btn_bg = theme.success_bg
+            btn_border = theme.success
+            btn_bsize = opts.bordersize or (is_primary and sc(2) or sc(1))
+        elseif is_primary or tone == "primary" then
+            btn_bg = theme.primary_bg
+            btn_border = theme.primary
+            btn_bsize = opts.bordersize or sc(2)
+        elseif tone == "chip" then
+            btn_bg = theme.chip_bg
+            btn_border = opts.border_color or theme.border
+            btn_bsize = opts.bordersize or sc(1)
+        else
+            btn_bg = opts.background
+            btn_border = opts.border_color or theme.border
+            btn_bsize = opts.bordersize or sc(1)
+        end
+    end
+
+    local btn = deps.Button:new {
         text = opts.text or "",
         text_font_size = chosen_size,
         text_font_bold = bold,
-        bordersize = opts.bordersize or sc(1),
-        border_color = opts.border_color or deps.Blitbuffer.COLOR_BLACK,
-        radius = opts.radius or sc(6),
+        bordersize = btn_bsize,
+        border_color = btn_border,
+        background = btn_bg,
+        radius = opts.radius or sc(8),
         padding = opts.padding or (opts.width and 0 or nil),
         padding_h = opts.width and 0 or pad_h,
         padding_v = pad_v,
         width = opts.width,
         height = opts.height,
-        preselect = is_primary,
+        preselect = btn_preselect,
         allow_flash = false,
         enabled = (opts.enabled ~= false),
         show_parent = opts.show_parent,
         callback = opts.callback,
     }
+    -- KOReader Button:init() overrides frame.color with background when background is set
+    if theme.is_color and btn and btn.frame and btn_border then
+        btn.frame.color = btn_border
+    end
+    return btn
 end
 
 function UIKit.createCardFrame(deps, width, child, opts)
     opts = opts or {}
     local sc = deps.sc
+    local theme = UIKit.getTheme(deps)
     return deps.FrameContainer:new {
         width = width,
         padding_left = opts.padding_left or opts.padding_h or opts.padding or sc(12),
@@ -208,9 +407,9 @@ function UIKit.createCardFrame(deps, width, child, opts)
         padding_top = opts.padding_top or opts.padding_v or opts.padding or sc(10),
         padding_bottom = opts.padding_bottom or opts.padding_v or opts.padding or sc(10),
         bordersize = opts.bordersize or sc(1),
-        color = opts.color or deps.Blitbuffer.COLOR_DARK_GRAY,
+        color = opts.color or theme.border,
         background = opts.background or deps.Blitbuffer.COLOR_WHITE,
-        radius = opts.radius or sc(6),
+        radius = opts.radius or sc(10),
         child,
     }
 end
@@ -425,15 +624,23 @@ function UIKit.createHeader(deps, opts)
         )
     end
 
+    local header_theme = UIKit.getTheme(deps)
+    local header_rule
+    if header_theme.is_color and header_theme.brand then
+        header_rule = UIKit.createColorBar(deps, content_w, sc(3), header_theme.brand, sc(1))
+    else
+        header_rule = deps.LineWidget:new {
+            dimen = deps.Geom:new { w = content_w, h = sc(1) },
+            background = header_theme.divider,
+        }
+    end
+
     return deps.VerticalGroup:new {
         align = "center",
         deps.VerticalSpan:new { width = sc(6) },
         deps.HorizontalGroup:new(row_items),
         deps.VerticalSpan:new { width = sc(6) },
-        deps.LineWidget:new {
-            dimen = deps.Geom:new { w = content_w, h = sc(1) },
-            background = deps.Blitbuffer.COLOR_DARK_GRAY,
-        },
+        header_rule,
     }
 end
 
@@ -487,7 +694,7 @@ function UIKit.createFooterPagination(deps, opts)
         align = "center",
         deps.LineWidget:new {
             dimen = deps.Geom:new { w = content_w, h = sc(1) },
-            background = deps.Blitbuffer.COLOR_DARK_GRAY,
+            background = UIKit.getTheme(deps).divider,
         },
         deps.VerticalSpan:new { width = sc(6) },
         deps.HorizontalGroup:new {
@@ -536,7 +743,8 @@ function UIKit.createTagChips(deps, labels, max_w, on_tap, show_parent)
             padding_v = sc(8),
             radius = sc(14),
             bordersize = sc(1),
-            border_color = deps.Blitbuffer.COLOR_DARK_GRAY,
+            tone = "chip",
+            border_color = UIKit.getTheme(deps).border,
             show_parent = show_parent,
             callback = function()
                 if type(on_tap) == "function" then
@@ -734,6 +942,7 @@ end
 function UIKit.createActionCard(deps, opts)
     opts = opts or {}
     local sc = deps.sc
+    local theme = UIKit.getTheme(deps)
     local pad_h = opts.pad_h or sc(12)
     local pad_v = opts.pad_v or sc(8)
     local gap = opts.gap or sc(10)
@@ -741,7 +950,10 @@ function UIKit.createActionCard(deps, opts)
     local inner_w = width - (pad_h * 2) - sc(2)
     local btn_w = opts.btn_width
         or math.max(opts.btn_min_width or sc(86), math.floor(inner_w * (opts.btn_ratio or 0.22)))
-    local left_w = math.max(sc(140), inner_w - btn_w - gap)
+    local use_ribbon = theme.is_color and (opts.accent_color and true or false)
+    local ribbon_w = use_ribbon and sc(6) or 0
+    local ribbon_gap = use_ribbon and sc(8) or 0
+    local left_w = math.max(sc(140), inner_w - btn_w - gap - ribbon_w - ribbon_gap)
 
     local left_col = opts.build_left(left_w)
     local action_btn = UIKit.createButton(deps, {
@@ -751,22 +963,34 @@ function UIKit.createActionCard(deps, opts)
         text_font_size = opts.btn_font_size or 18,
         min_font_size = opts.btn_min_font_size or 14,
         primary = opts.btn_primary == true,
+        tone = opts.btn_tone,
         show_parent = opts.show_parent,
         callback = opts.on_button or opts.on_tap,
     })
 
-    local row = deps.HorizontalGroup:new {
-        align = "center",
+    local row_items = { align = "center" }
+    if use_ribbon then
+        local lsz = left_col and left_col.getSize and left_col:getSize()
+        local ribbon_h = math.max((lsz and tonumber(lsz.h)) or sc(44), sc(44))
+        table.insert(row_items, UIKit.createColorBar(deps, ribbon_w, ribbon_h, opts.accent_color, sc(2)))
+        table.insert(row_items, deps.HorizontalSpan:new { width = ribbon_gap })
+    end
+    table.insert(
+        row_items,
         deps.LeftContainer:new {
             dimen = deps.Geom:new { w = left_w, h = left_col:getSize().h },
             left_col,
-        },
-        deps.HorizontalSpan:new { width = gap },
+        }
+    )
+    table.insert(row_items, deps.HorizontalSpan:new { width = gap })
+    table.insert(
+        row_items,
         deps.RightContainer:new {
             dimen = deps.Geom:new { w = btn_w, h = action_btn:getSize().h },
             action_btn,
-        },
-    }
+        }
+    )
+    local row = deps.HorizontalGroup:new(row_items)
 
     local frame_opts = opts.frame_opts or {}
     frame_opts.padding_left = frame_opts.padding_left or pad_h
@@ -783,46 +1007,86 @@ function UIKit.createActionCard(deps, opts)
     })
 end
 
--- 等寬水平分段分頁列（支援首頁三分頁、指南四分頁與書源篩選列）
+-- 等寬膠囊分段分頁列（與隨身辭典／繁中字型管理統一：外框膠囊＋選中項加 ✓）
 function UIKit.createSegmentedBar(deps, opts)
     opts = opts or {}
     local sc = deps.sc
+    local bb = deps.Blitbuffer
+    local theme = UIKit.getTheme(deps)
     local items = opts.items or {}
     if #items == 0 then
         return nil
     end
     local content_w = opts.content_w
-    local gap = opts.gap or sc(6)
-    local item_w = math.floor((content_w - (gap * (#items - 1))) / #items)
+    local outer_border = sc(1)
+    local inset = sc(3)
+    local gap = opts.gap or sc(4)
+    local avail_w = math.max(sc(80), content_w - (outer_border * 2) - (inset * 2))
+    local item_w = math.floor((avail_w - (gap * (#items - 1))) / #items)
+    local inner_h = math.max(sc(32), (opts.height or sc(42)) - (outer_border * 2) - (inset * 2))
     local row = { align = "center" }
     for i, spec in ipairs(items) do
         local w = (i == #items)
-                and (content_w - (item_w * (#items - 1)) - (gap * (#items - 1)))
+                and (avail_w - (item_w * (#items - 1)) - (gap * (#items - 1)))
             or item_w
         local target_key = spec.key
-        table.insert(
-            row,
-            UIKit.createButton(deps, {
-                text = spec.label,
-                width = w,
-                height = opts.height or sc(40),
-                text_font_size = opts.font_size or 18,
-                min_font_size = opts.min_font_size or 15,
-                padding_h = sc(4),
-                primary = (opts.active_key == target_key),
-                show_parent = opts.show_parent,
-                callback = function()
-                    if type(opts.on_select) == "function" then
-                        opts.on_select(target_key)
-                    end
-                end,
-            })
+        local is_active = (opts.active_key == target_key)
+        local raw_label = tostring(spec.label or "")
+        local display_label = raw_label
+        if is_active and not raw_label:find("✓", 1, true) then
+            display_label = "✓ " .. raw_label
+        end
+        local chosen_size = UIKit.fitButtonFontSize(
+            deps,
+            display_label,
+            w,
+            opts.font_size or 18,
+            opts.min_font_size or 14,
+            is_active,
+            sc(4)
         )
+        local seg_bg = is_active and (theme.is_color and theme.primary_bg or bb.COLOR_LIGHT_GRAY) or bb.COLOR_WHITE
+        local seg_border_size = (is_active and not theme.is_color) and sc(1) or 0
+        local btn = deps.Button:new {
+            text = display_label,
+            text_font_size = chosen_size,
+            text_font_bold = is_active,
+            width = w,
+            height = inner_h,
+            bordersize = seg_border_size,
+            border_color = is_active and bb.COLOR_BLACK or bb.COLOR_WHITE,
+            background = seg_bg,
+            radius = sc(9),
+            padding = 0,
+            padding_h = sc(4),
+            padding_v = 0,
+            preselect = false,
+            allow_flash = false,
+            show_parent = opts.show_parent,
+            callback = function()
+                if type(opts.on_select) == "function" then
+                    opts.on_select(target_key)
+                end
+            end,
+        }
+        if is_active and not theme.is_color and btn and btn.frame then
+            btn.frame.color = bb.COLOR_BLACK
+        end
+        table.insert(row, btn)
         if i < #items then
             table.insert(row, deps.HorizontalSpan:new { width = gap })
         end
     end
-    return deps.HorizontalGroup:new(row)
+    return deps.FrameContainer:new {
+        width = content_w,
+        radius = sc(12),
+        bordersize = outer_border,
+        color = theme.border_strong or bb.COLOR_DARK_GRAY,
+        background = bb.COLOR_WHITE,
+        padding = inset,
+        margin = 0,
+        deps.HorizontalGroup:new(row),
+    }
 end
 
 -- 置中空狀態卡片（標題 + 說明 + 可選主按鈕）
@@ -966,13 +1230,14 @@ function UIKit.runWithWaiting(deps, message, work_fn)
     if type(deps.UIManager.forceRePaint) == "function" then
         pcall(deps.UIManager.forceRePaint, deps.UIManager)
     end
-    local results = { pcall(work_fn) }
-    deps.UIManager:close(waiting)
-    local ok = table.remove(results, 1)
-    if not ok then
-        error(results[1], 0)
+    local function finish(ok, ...)
+        deps.UIManager:close(waiting)
+        if not ok then
+            error((...), 0)
+        end
+        return ...
     end
-    return unpack(results)
+    return finish(pcall(work_fn))
 end
 
 -- 支援自動連網（NetworkMgr）與可點擊取消子程序（Trapper + Progress）的統一任務執行器
@@ -989,6 +1254,16 @@ function UIKit.runAsyncTask(deps, opts)
         and deps.NetworkMgr
         and type(deps.NetworkMgr.runWhenOnline) == "function"
 
+    local function safeWork()
+        local function packReturn(ok, ...)
+            if not ok then
+                return nil, "執行過程發生例外：" .. tostring((...))
+            end
+            return ...
+        end
+        return packReturn(pcall(work))
+    end
+
     if has_trapper then
         local function launch()
             deps.Trapper:wrap(function()
@@ -1004,20 +1279,22 @@ function UIKit.runAsyncTask(deps, opts)
                     stop_progress = Progress.start(toast, toast_msg, opts.watch, deps.UIManager)
                 end
 
-                local results = { deps.Trapper:dismissableRunInSubprocess(work, toast) }
-                stop_progress()
-                toast.dismiss_callback = nil
-                toast:close()
-
-                local completed = table.remove(results, 1)
-                if not completed then
-                    if type(opts.on_cancel_cleanup) == "function" then
-                        pcall(opts.on_cancel_cleanup)
+                -- 不可使用 table.remove({ ... }, 1) + unpack(...)：當第 1 個回傳值為 nil 時
+                -- （例如 return nil, err），Lua 的 #t 會截斷並吞掉 err，導致畫面只顯示「未知錯誤」
+                local function dispatchSubprocess(completed, ...)
+                    stop_progress()
+                    toast.dismiss_callback = nil
+                    toast:close()
+                    if not completed then
+                        if type(opts.on_cancel_cleanup) == "function" then
+                            pcall(opts.on_cancel_cleanup)
+                        end
+                        on_done(false)
+                        return
                     end
-                    on_done(false)
-                    return
+                    on_done(true, ...)
                 end
-                on_done(true, unpack(results))
+                dispatchSubprocess(deps.Trapper:dismissableRunInSubprocess(safeWork, toast))
             end)
         end
         if has_online then
@@ -1029,8 +1306,7 @@ function UIKit.runAsyncTask(deps, opts)
     end
 
     local function runSync()
-        local results = { UIKit.runWithWaiting(deps, message, work) }
-        return on_done(true, unpack(results))
+        return on_done(true, UIKit.runWithWaiting(deps, message, safeWork))
     end
     if has_online then
         local ret

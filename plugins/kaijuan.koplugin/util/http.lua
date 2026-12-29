@@ -122,19 +122,84 @@ local function curlConfigEscape(str)
     return tostring(str):gsub("\\", "\\\\"):gsub('"', '\\"'):gsub("[\r\n]", "")
 end
 
+local function isAndroidDevice()
+    local ok_dev, Device = pcall(require, "device")
+    if ok_dev and type(Device) == "table" and type(Device.isAndroid) == "function" then
+        local ok_call, yes = pcall(Device.isAndroid, Device)
+        if ok_call and yes then
+            return true
+        end
+    end
+    return false
+end
+
 local function hasCurl()
     if has_curl_cached ~= nil then
         return has_curl_cached
+    end
+    -- Android 系統內建 curl 常缺 CA 憑證或環境受限，改優先使用 KOReader 內建 OpenSSL/LuaSec
+    if isAndroidDevice() then
+        has_curl_cached = false
+        return false
     end
     local ok = os.execute("command -v curl >/dev/null 2>&1")
     has_curl_cached = (ok == 0 or ok == true)
     return has_curl_cached
 end
 
+local tmp_seq = 0
+
+local function makeTempFilePath(prefix, fallback_dir_file)
+    tmp_seq = tmp_seq + 1
+    local ok_ds, DataStorage = pcall(require, "datastorage")
+    if ok_ds and type(DataStorage) == "table" and type(DataStorage.getSettingsDir) == "function" then
+        local ok_dir, sdir = pcall(DataStorage.getSettingsDir, DataStorage)
+        if ok_dir and type(sdir) == "string" and sdir ~= "" then
+            local candidate = string.format(
+                "%s/.kaijuan_%s_%d_%d",
+                sdir:gsub("/+$", ""),
+                prefix or "tmp",
+                os.time(),
+                tmp_seq
+            )
+            local f = io.open(candidate, "wb")
+            if f then
+                f:close()
+                return candidate
+            end
+        end
+    end
+    if type(fallback_dir_file) == "string" and fallback_dir_file ~= "" then
+        local candidate = string.format("%s.%s_%d", fallback_dir_file, prefix or "tmp", tmp_seq)
+        local f = io.open(candidate, "wb")
+        if f then
+            f:close()
+            return candidate
+        end
+    end
+    local ok_tmp, tmp_path = pcall(os.tmpname)
+    if ok_tmp and type(tmp_path) == "string" and tmp_path ~= "" then
+        return tmp_path
+    end
+    return nil
+end
+
+local function isHttpsDowngrade(from_url, to_url)
+    return type(from_url) == "string"
+        and type(to_url) == "string"
+        and from_url:sub(1, 8):lower() == "https://"
+        and to_url:sub(1, 7):lower() == "http://"
+end
+
 local function writeCurlConfig(url, opts, output_path)
-    local cfg_path = os.tmpname()
+    local cfg_path = makeTempFilePath("curlcfg", output_path)
+    if not cfg_path then
+        return nil, "無法建立暫存設定檔（請確認儲存空間與檔案權限）"
+    end
+    os.execute("chmod 600 " .. shellQuote(cfg_path) .. " 2>/dev/null")
     local f, err = io.open(cfg_path, "wb")
     if not f then
+        os.remove(cfg_path)
         return nil, err or "無法建立暫存設定檔"
     end
     local timeout = opts.timeout or Http.DEFAULT_TIMEOUT
@@ -142,6 +207,9 @@ local function writeCurlConfig(url, opts, output_path)
     f:write('user-agent = "', curlConfigEscape(opts.user_agent or Http.USER_AGENT), '"\n')
     f:write("location\n")
     f:write("max-redirs = 5\n")
+    if url:sub(1, 8):lower() == "https://" then
+        f:write('proto-redir = "=https"\n')
+    end
     f:write("silent\n")
     f:write("show-error\n")
     f:write(string.format("connect-timeout = %d\n", math.min(timeout, 20)))
@@ -180,7 +248,10 @@ function Http.killPidFile(pid_file)
 end
 
 local function requestWithCurl(url, opts, output_path)
-    local body_file = output_path or os.tmpname()
+    local body_file = output_path or makeTempFilePath("curlbody")
+    if not body_file then
+        return nil, "無法建立暫存下載檔（請確認儲存空間與檔案權限）", nil, url
+    end
     local cfg_path, cfg_err = writeCurlConfig(url, opts, body_file)
     if not cfg_path then
         if not output_path then
@@ -434,6 +505,10 @@ local function requestWithKoreader(url, opts, output_path)
                         return REDIRECT_CODES[response_code] == true
                     end,
                 }
+                if current_url:match("^https://") then
+                    req.protocol = "any"
+                    req.options = "all"
+                end
                 res, code, resp_headers = mod.request(req)
                 if close_fn then
                     close_fn()
@@ -469,6 +544,12 @@ local function requestWithKoreader(url, opts, output_path)
                     end
                     return nil, "無效的重導向網址", status, current_url, content_type
                 end
+                if isHttpsDowngrade(current_url, next_url) then
+                    if output_path then
+                        os.remove(output_path)
+                    end
+                    return nil, "拒絕不安全的 HTTPS 降級重導向", status, current_url, content_type
+                end
                 current_url = next_url
             else
                 if output_path then
@@ -490,7 +571,7 @@ local function requestWithKoreader(url, opts, output_path)
         if output_path then
             os.remove(output_path)
         end
-        error(r1, 0)
+        return nil, "網路連線異常：" .. tostring(r1), nil, url, nil
     end
     return r1, r2, r3, r4, r5
 end

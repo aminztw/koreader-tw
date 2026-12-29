@@ -2,7 +2,7 @@
 local JSON = require("json")
 local Source = require("kaijuan.api.source")
 local Book = require("kaijuan.api.book")
-local DataGov = require("kaijuan.api.datagov")
+local HtmlBook = require("kaijuan.util.htmlbook")
 local Http = require("kaijuan.util.http")
 local IndexStore = require("kaijuan.util.index_store")
 local StringUtil = require("kaijuan.util.stringutil")
@@ -13,6 +13,7 @@ local Cbeta = Source:extend {
     NAME = "CBETA 中華電子佛典",
     CAN_BROWSE = true,
     REQUIRES_NETWORK_FOR_SAVE = true,
+    SELF_EXPANDS_ZH = true,
 }
 
 Cbeta.RAW_BASE = "https://raw.githubusercontent.com/DILA-edu/CBETA-txt/master/"
@@ -84,7 +85,7 @@ function Cbeta.loadIndex()
     if index_cache then
         return index_cache, nil
     end
-    local body = IndexStore.loadBest({
+    local body, __, __, decoded = IndexStore.loadBest({
         builtin_path = localIndexPath(),
         cache_path = IndexStore.cachePath("cbeta_index.json"),
     })
@@ -92,14 +93,18 @@ function Cbeta.loadIndex()
         local remote, http_err, status = Http.getBody(Cbeta.INDEX_URL, { timeout = 15 })
         if remote and (not status or status < 400) then
             body = remote
+            decoded = nil
         else
             return nil, http_err or "找不到本機 CBETA 經目索引檔"
         end
     end
 
-    local ok, decoded = pcall(JSON.decode, stripBom(body))
-    if not ok or type(decoded) ~= "table" or type(decoded.items) ~= "table" then
-        return nil, "無法解析 CBETA 經目索引 JSON"
+    if type(decoded) ~= "table" or type(decoded.items) ~= "table" then
+        local ok, parsed = pcall(JSON.decode, stripBom(body))
+        if not ok or type(parsed) ~= "table" or type(parsed.items) ~= "table" then
+            return nil, "無法解析 CBETA 經目索引 JSON"
+        end
+        decoded = parsed
     end
     local items = {}
     for __, item in ipairs(decoded.items) do
@@ -444,7 +449,7 @@ function Cbeta.renderSutraHtml(book, body_html)
     end
     table.insert(cover_meta, "CBETA 非商業免費流通授權")
 
-    return DataGov.renderArticleHtml({
+    return HtmlBook.renderArticleHtml({
         title = book.display_title or book.title or "佛典",
         authors = StringUtil.assertValidString(book.authors) and book.authors or "CBETA 中華電子佛典協會",
         article_source_title = "CBETA 中華電子佛典",

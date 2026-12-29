@@ -1,16 +1,7 @@
 -- 新手使用指南：4 頁、每頁 3 張大字高對比卡片（免捲動，支援左右滑動與翻頁鍵）
 local UIKit = require("kaijuan.ui.uikit")
-local Sources = require("kaijuan.api.sources")
 
 local GuideView = {}
-
-local function countBuiltinSources()
-    local n = 0
-    for __ in pairs(Sources.builtin or {}) do
-        n = n + 1
-    end
-    return n
-end
 
 function GuideView.getPages()
     return {
@@ -38,21 +29,22 @@ function GuideView.getPages()
         {
             key = "sources",
             tab = "找書來源",
-            subtitle = string.format("內建 %d 大免費合法中文書源", countBuiltinSources()),
+            subtitle = "內建多個免費合法中文書源",
             cards = {
                 {
-                    title = "臺灣政府書庫 & 全國法規資料庫",
-                    body = "臺灣古蹟、博物特展、科普故事與政府書刊；"
-                        .. "以及現行憲法、六法與各機關法規命令（離線可瀏覽目錄）。",
+                    title = "臺灣政府書庫、開放博物館 & 全國法規",
+                    body = "臺灣古蹟與政府書刊、臺北市出版品、中研院開放博物館特展，"
+                        .. "以及現行憲法、六法與各機關法規命令（皆支援離線瀏覽目錄）。",
                 },
                 {
-                    title = "寶島書庫、維基文庫 & CBETA",
-                    body = "台灣創用 CC 繁中書、古籍詩詞與臺灣方志（即時打包 EPUB 3），"
-                        .. "以及精選佛典（長經支援按卷下載）。",
+                    title = "維基開放書庫、寶島書庫 & 考選部試題",
+                    body = "維基文庫／導遊／教科書／百科、台灣創用 CC 繁中 EPUB，"
+                        .. "以及考選部歷屆高普特考與專技試題 PDF。",
                 },
                 {
-                    title = "古騰堡中文書庫 & 公開數位圖書館",
-                    body = "國際免費公領域中文館藏，以及海量免借閱中文書與古籍掃描本。",
+                    title = "古騰堡、公開數位圖書館 & CBETA 佛典",
+                    body = "國際公領域中文經典、海量免借閱古籍掃描本，"
+                        .. "以及精選電子佛典（長經支援按卷下載）。",
                 },
             },
         },
@@ -88,8 +80,9 @@ function GuideView.getPages()
                     body = "預設開啟繁簡雙向搜尋：輸入「紅樓夢」或「红楼梦」都會同時查詢兩邊書名並自動合併去重。",
                 },
                 {
-                    title = "維基文庫需要稍等一下",
-                    body = "維基文庫會在你按下下載時即時匯出電子書，長篇或卷數多的作品可能需要 10～60 秒，請耐心等待。",
+                    title = "維基開放書庫需要稍等一下",
+                    body = "維基文庫即時匯出 EPUB 3 可能需要 10～60 秒；"
+                        .. "維基導遊、教科書與百科會自動轉存為離線潔淨 HTML（教科書支援章節選單）。",
                 },
                 {
                     title = "離線瀏覽、快篩與索引熱更新",

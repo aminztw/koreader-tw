@@ -3,20 +3,29 @@ local JSON = require("json")
 local Source = require("kaijuan.api.source")
 local Book = require("kaijuan.api.book")
 local Http = require("kaijuan.util.http")
+local HtmlBook = require("kaijuan.util.htmlbook")
 local IndexStore = require("kaijuan.util.index_store")
 local StringUtil = require("kaijuan.util.stringutil")
+local ZhUtil = require("kaijuan.util.zhutil")
 local Settings = require("kaijuan.settings.settings")
 local Cache = require("kaijuan.util.cache")
+local TaipeiPub = require("kaijuan.api.taipei_pub")
 
 local DataGov = Source:extend {
     ID = "datagov",
     NAME = "臺灣政府書庫",
     CAN_BROWSE = true,
+    SELF_EXPANDS_ZH = true,
 }
 
 DataGov.LICENSE_NAME = "政府資料開放授權條款－第1版"
 DataGov.LICENSE_URL = "https://data.gov.tw/license"
 DataGov.INDEX_URL = "https://raw.githubusercontent.com/aminztw/kaijuan.koplugin/main/data/datagov_index.json"
+DataGov.TAIPEI_PUB_RAW_BASE = TaipeiPub.RAW_BASE
+DataGov.TAIPEI_PUB_MANIFEST_URL = TaipeiPub.MANIFEST_URL
+DataGov.TAIPEI_PUB_MANIFEST_RELPATH = TaipeiPub.MANIFEST_RELPATH
+DataGov.TAIPEI_PUB_PDF_BASE = TaipeiPub.PDF_BASE
+DataGov.TAIPEI_PUB_LICENSE_URL = TaipeiPub.LICENSE_URL
 DataGov.BOCH_BASE_URL = "https://raw.githubusercontent.com/aminztw/kaijuan.koplugin/main/data/boch/"
 DataGov.LOCAL_INDEX_RELPATH = "data/datagov_index.json"
 
@@ -26,7 +35,9 @@ local DOWNLOAD_TIMEOUT = 120
 local CACHE_TTL_SECONDS = 600
 local INDEX_CACHE_TTL_SECONDS = 3600
 local MAX_SEARCH_PRESETS = 3
+local MAX_SEARCH_BOOKS = 60
 local MAX_SEARCH_INDEX_FOLDERS = 20
+local MAX_SEARCH_TAIPEI_BOOKS = 25
 local RECENT_EXPLORE_LIMIT = 30
 
 local dataset_cache = Cache.new(CACHE_TTL_SECONDS, 16)
@@ -37,6 +48,7 @@ function DataGov.clearCache()
     dataset_cache:clear()
     index_cache:clear()
     local_index_cache = nil
+    TaipeiPub.clearCache()
 end
 
 -- 供搜尋使用的零網路延遲索引載入（優先用遠端快取，否則讀本機備援索引並快取）
@@ -1601,28 +1613,6 @@ local DEFAULT_ARTICLE_BODY_FIELDS = {
 }
 local DEFAULT_ARTICLE_REF_FIELDS = { "link", "URL", "url", "照片URL" }
 
-local HTML_STYLE = table.concat({
-    "body{font-family:serif;line-height:1.75;margin:1em 0.9em;background:#fff;color:#000;}",
-    ".cover-page{border:3px double #222;background:#fff;color:#000;"
-        .. "padding:2em 1.5em;margin:1em;text-align:center;"
-        .. "page-break-after:always;break-after:page;}",
-    ".cover-category{font-size:0.95em;color:#222;border-bottom:1px solid #222;"
-        .. "padding-bottom:0.6em;margin-bottom:2em;}",
-    ".cover-title{font-size:1.7em;font-weight:bold;line-height:1.5;color:#000;margin:1.5em 0 2em;}",
-    ".cover-meta{font-size:0.85em;line-height:1.65;color:#222;border-top:1px solid #222;"
-        .. "padding-top:0.8em;margin-top:2em;}",
-    ".cover-meta div{margin:0.2em 0;}",
-    "h1{margin:0.3em 0 0.4em;border-bottom:2px solid #333;padding-bottom:0.25em;}",
-    "h2{margin:1.3em 0 0.4em;border-bottom:1px solid #888;padding-bottom:0.2em;}",
-    ".meta{color:#444;margin:0.2em 0 0.9em;line-height:1.5;}",
-    "p{margin:0.75em 0;text-align:justify;}",
-    "p.verse{margin:0.2em 0;text-align:left;}",
-    ".toc{margin:0.8em 0 1.2em;padding:0.6em 1em;border:1px solid #999;}",
-    ".toc ol{margin:0.3em 0;padding-left:1.5em;}",
-    ".toc li{margin:0.25em 0;}",
-    "footer{margin-top:2em;padding-top:0.8em;border-top:1px solid #999;color:#444;line-height:1.5;}",
-}, "\n")
-
 -- 解析文字型開放資料 JSON 為可直接轉製成乾淨 HTML 的電子書項目（可選自動產生合訂本）
 function DataGov.parseArticleJson(body, preset)
     preset = preset or {}
@@ -1745,120 +1735,22 @@ function DataGov.parseArticleJson(body, preset)
     return results, nil
 end
 
-local function appendMetaAndBody(out, meta_list, paragraphs, ref_url)
-    if type(meta_list) == "table" and #meta_list > 0 then
-        local escaped_meta = {}
-        for __, line in ipairs(meta_list) do
-            table.insert(escaped_meta, escapeHtml(line))
-        end
-        table.insert(out, '<div class="meta">' .. table.concat(escaped_meta, "<br/>") .. "</div>")
-    end
-    for __, p in ipairs(paragraphs or {}) do
-        table.insert(out, "<p>" .. escapeHtml(p) .. "</p>")
-    end
-    if StringUtil.assertValidString(ref_url) and StringUtil.isSafeUrl(ref_url) then
-        local safe = escapeHtml(ref_url)
-        table.insert(out, '<p class="meta">原始參考連結：<a href="' .. safe .. '">' .. safe .. "</a></p>")
-    end
-end
-
--- 將文章／合訂本 Book 轉製為極簡電子紙友善 HTML5 文件（不寫死 px 字級，共用純 CSS 動態書封）
+-- 將文章／合訂本 Book 轉製為極簡電子紙友善 HTML5 文件（委派至共用 HtmlBook）
 function DataGov.renderArticleHtml(book)
     if type(book) ~= "table" then
         return nil, "無效的書籍資料"
     end
-    local title = book.display_title or book.title or "政府開放資料讀物"
-    local agency = StringUtil.assertValidString(book.authors) and book.authors or "政府資料開放平臺機關"
-    local dataset_title = StringUtil.assertValidString(book.article_source_title) and book.article_source_title or title
-    local cover_label = StringUtil.assertValidString(book.cover_brand) and book.cover_brand
-        or ("臺灣政府書庫｜" .. agency)
-    local cover_meta = {}
-    if type(book.cover_meta_lines) == "table" and #book.cover_meta_lines > 0 then
-        for __, line in ipairs(book.cover_meta_lines) do
-            if StringUtil.assertValidString(line) then
-                table.insert(cover_meta, escapeHtml(line))
-            end
-        end
-    else
-        if StringUtil.assertValidString(dataset_title) and dataset_title ~= title then
-            table.insert(cover_meta, "資料集：" .. escapeHtml(dataset_title))
-        end
-        if StringUtil.assertValidString(book.id) then
-            table.insert(cover_meta, "編號：" .. escapeHtml(book.id))
-        end
-        if type(book.article_meta) == "table" then
-            for __, line in ipairs(book.article_meta) do
-                if type(line) == "string" and (line:find("日期") or line:find("時間") or line:find("發布")) then
-                    table.insert(cover_meta, escapeHtml(line))
-                    break
-                end
-            end
-        end
-        table.insert(cover_meta, "授權：" .. escapeHtml(DataGov.LICENSE_NAME) .. "（OGDL-TW-1.0）")
+    local copy = {}
+    for k, v in pairs(book) do
+        copy[k] = v
     end
-
-    local out = {
-        "<!DOCTYPE html>",
-        '<html lang="zh-Hant">',
-        "<head>",
-        '<meta charset="utf-8"/>',
-        "<title>" .. escapeHtml(title) .. "</title>",
-        "<style>" .. HTML_STYLE .. "</style>",
-        "</head>",
-        "<body>",
-        '<div class="cover-page">',
-        '<div class="cover-category">' .. escapeHtml(cover_label) .. "</div>",
-        '<div class="cover-title">' .. escapeHtml(title) .. "</div>",
-        '<div class="cover-meta"><div>' .. table.concat(cover_meta, "</div><div>") .. "</div></div>",
-        "</div>",
-    }
-
-    if StringUtil.assertValidString(book.body_html) then
-        table.insert(out, book.body_html)
-    else
-        table.insert(out, "<h1>" .. escapeHtml(title) .. "</h1>")
-        table.insert(out, '<div class="meta">提供機關：' .. escapeHtml(agency) .. "</div>")
-        if type(book.anthology_entries) == "table" and #book.anthology_entries > 0 then
-            table.insert(out, '<nav class="toc"><strong>目錄</strong><ol>')
-            for i, entry in ipairs(book.anthology_entries) do
-                table.insert(out, string.format('<li><a href="#ch-%d">%s</a></li>', i, escapeHtml(entry.title or "")))
-            end
-            table.insert(out, "</ol></nav>")
-            for i, entry in ipairs(book.anthology_entries) do
-                table.insert(out, string.format('<section id="ch-%d">', i))
-                table.insert(out, "<h2>" .. escapeHtml(entry.title or "") .. "</h2>")
-                appendMetaAndBody(out, entry.meta, entry.paragraphs, entry.ref_url)
-                table.insert(out, "</section>")
-            end
-        else
-            appendMetaAndBody(out, book.article_meta, book.article_paragraphs, book.article_ref_url)
-        end
+    if not StringUtil.assertValidString(copy.default_license_name) then
+        copy.default_license_name = DataGov.LICENSE_NAME
     end
-
-    local source_line = StringUtil.assertValidString(book.source_line) and book.source_line
-        or "來源：政府資料開放平臺（data.gov.tw）"
-    table.insert(out, "<footer>")
-    table.insert(out, "<div>" .. escapeHtml(source_line) .. "</div>")
-    table.insert(out, "<div>提供機關：" .. escapeHtml(agency) .. " · 資料集：" .. escapeHtml(dataset_title) .. "</div>")
-    if StringUtil.assertValidString(book.footer_note) then
-        table.insert(out, "<div>" .. escapeHtml(book.footer_note) .. "</div>")
+    if not StringUtil.assertValidString(copy.default_license_url) then
+        copy.default_license_url = DataGov.LICENSE_URL
     end
-    if StringUtil.assertValidString(book.license_line) then
-        table.insert(out, "<div>" .. escapeHtml(book.license_line) .. "</div>")
-    else
-        table.insert(
-            out,
-            string.format(
-                '<div>授權：%s（<a href="%s">%s</a>）</div>',
-                escapeHtml(DataGov.LICENSE_NAME),
-                escapeHtml(DataGov.LICENSE_URL),
-                escapeHtml(DataGov.LICENSE_URL)
-            )
-        )
-    end
-    table.insert(out, "</footer>")
-    table.insert(out, "</body></html>")
-    return table.concat(out, "\n"), nil
+    return HtmlBook.renderArticleHtml(copy)
 end
 
 function DataGov:saveBook(book, dest_path, part_path, opts)
@@ -1942,11 +1834,8 @@ local function loadPresetBooks(preset)
 end
 
 -- 解析 GitHub Actions 定期產出的輕量可讀索引 JSON（data/datagov_index.json）
-function DataGov.parseIndexJson(body)
-    local raw = stripBom(body)
-    local ok, decoded = pcall(JSON.decode, raw)
-    raw = nil
-    if not ok or type(decoded) ~= "table" or type(decoded.items) ~= "table" then
+local function normalizeIndexDecoded(decoded)
+    if type(decoded) ~= "table" or type(decoded.items) ~= "table" then
         return nil, "無法解析政府開放資料索引清單"
     end
     local default_license = StringUtil.assertValidString(decoded.license) and decoded.license or "OGDL-TW-1.0"
@@ -1970,36 +1859,36 @@ function DataGov.parseIndexJson(body)
         license = default_license,
         total = #items,
     }
-    decoded = nil
-    collectgarbage("step")
     return items, nil, meta
 end
 
+function DataGov.parseIndexJson(body)
+    local raw = stripBom(body)
+    local ok, decoded = pcall(JSON.decode, raw)
+    raw = nil
+    if not ok then
+        return nil, "無法解析政府開放資料索引清單"
+    end
+    local items, err, meta = normalizeIndexDecoded(decoded)
+    decoded = nil
+    collectgarbage("step")
+    return items, err, meta
+end
+
 local function localIndexPath()
-    local root = nil
-    local ok, Loader = pcall(require, "kaijuan_loader")
-    if ok and type(Loader) == "table" and type(Loader.getRoot) == "function" then
-        local r = Loader.getRoot()
-        if type(r) == "string" and r ~= "" then
-            root = r
-        end
-    end
-    if not root then
-        local src = debug.getinfo(1, "S").source
-        if type(src) == "string" and src:sub(1, 1) == "@" then
-            root = src:sub(2):match("^(.*)[/\\]api[/\\][^/\\]+$")
-        end
-    end
-    return (root or ".") .. "/" .. DataGov.LOCAL_INDEX_RELPATH
+    return IndexStore.resolvePluginPath(DataGov.LOCAL_INDEX_RELPATH)
 end
 
 function DataGov.loadLocalIndex()
-    local body = IndexStore.loadBest({
+    local body, __, __, decoded = IndexStore.loadBest({
         builtin_path = localIndexPath(),
         cache_path = IndexStore.cachePath("datagov_index.json"),
     })
     if not body then
         return nil, "找不到本機政府開放資料索引檔"
+    end
+    if type(decoded) == "table" then
+        return normalizeIndexDecoded(decoded)
     end
     return DataGov.parseIndexJson(body)
 end
@@ -2012,6 +1901,17 @@ function DataGov.updateLocalIndex()
     DataGov.clearCache()
     return true, meta, nil
 end
+
+-- 臺北市出版品書庫（data.taipei）已拆至 api/taipei_pub.lua，保留相容別名供測試與外部呼叫
+DataGov.expandTaipeiPdfUrl = TaipeiPub.expandPdfUrl
+DataGov.parseTaipeiPubManifest = TaipeiPub.parseManifest
+DataGov.loadLocalTaipeiPubManifest = TaipeiPub.loadLocalManifest
+DataGov.loadTaipeiPubManifest = TaipeiPub.loadManifest
+DataGov.updateTaipeiPubIndex = TaipeiPub.updateIndex
+DataGov.parseTaipeiPubCategoryJson = TaipeiPub.parseCategoryJson
+DataGov.loadTaipeiPubCategory = TaipeiPub.loadCategory
+DataGov.parseTaipeiPubItemDetail = TaipeiPub.parseItemDetail
+DataGov.loadTaipeiPubItemDetail = TaipeiPub.loadItemDetail
 
 -- 優先抓取線上最新輕量索引，若失敗或離線則優雅降級至外掛內建的本機備援索引
 function DataGov.loadIndex()
@@ -2230,6 +2130,12 @@ function DataGov:needsOnline(url)
     then
         return false
     end
+    if url:match("^datagov:taipei_pub") then
+        local tp_online = TaipeiPub.needsOnline(url)
+        if tp_online ~= nil then
+            return tp_online
+        end
+    end
     local sub_key = url:match("^datagov:preset:([%w_%-]+):[%w_%-]+$")
     if sub_key and dataset_cache:get(sub_key) then
         return false
@@ -2255,6 +2161,13 @@ function DataGov:browse(url)
             title = "探索全臺官方書刊",
             summary = "按主題瀏覽全站可讀官方出版品，可篩選並一鍵收藏",
             url = "datagov:explore",
+            is_folder = true,
+        })
+        table.insert(folders, {
+            id = "dg_taipei_pub",
+            title = "臺北市出版品書庫",
+            summary = "《臺北文獻》、文史藝術、科普自然與城市生活（按需載入，不佔空間）",
+            url = "datagov:taipei_pub",
             is_folder = true,
         })
         local custom_list = Settings:getDataGovDatasets()
@@ -2448,6 +2361,14 @@ function DataGov:browse(url)
             filter_chips = computeActiveFilterChips(books, preset.filter_chip_candidates),
         },
             nil
+    end
+
+    -- 臺北市出版品書庫（委派至 api/taipei_pub.lua）
+    if url:match("^datagov:taipei_pub") then
+        local tp_res, tp_err = TaipeiPub.browse(url)
+        if tp_res or tp_err then
+            return tp_res, tp_err
+        end
     end
 
     -- 探索索引主題分類列表（線上最新優先，離線自動使用內建備援索引）
@@ -2752,11 +2673,40 @@ function DataGov.discover(input)
     return nil, article_err or "該 JSON 未解析出可下載閱讀的 PDF／HTML 連結或文章內容"
 end
 
-local function matchesText(needle, ...)
+local function buildSearchNeedles(trimmed)
+    local needles = {}
+    local seen = {}
+    local function add(s)
+        if type(s) ~= "string" then
+            return
+        end
+        local lower = s:lower()
+        if lower ~= "" and not seen[lower] then
+            seen[lower] = true
+            table.insert(needles, lower)
+        end
+    end
+    for __, variant in ipairs(ZhUtil.expandQuery(trimmed)) do
+        add(variant)
+        add((variant:gsub("台", "臺")))
+        add((variant:gsub("臺", "台")))
+    end
+    if #needles == 0 then
+        add(trimmed)
+    end
+    return needles
+end
+
+local function matchesAnyNeedle(needles, ...)
     for i = 1, select("#", ...) do
         local field = select(i, ...)
-        if type(field) == "string" and field:lower():find(needle, 1, true) then
-            return true
+        if type(field) == "string" then
+            local hay = field:lower()
+            for __, needle in ipairs(needles) do
+                if hay:find(needle, 1, true) then
+                    return true
+                end
+            end
         end
     end
     return false
@@ -2771,7 +2721,7 @@ function DataGov:search(query, page)
     if trimmed == "" then
         return {}, nil, nil
     end
-    local needle = trimmed:lower()
+    local needles = buildSearchNeedles(trimmed)
 
     local candidates = {}
     for __, cat in ipairs(DataGov.CATEGORIES) do
@@ -2790,7 +2740,7 @@ function DataGov:search(query, page)
 
     for __, preset in ipairs(candidates) do
         local key = tostring(preset.key or preset.id)
-        if matchesText(needle, preset.title, preset.agency, preset.summary, preset.keywords) then
+        if matchesAnyNeedle(needles, preset.title, preset.agency, preset.summary, preset.keywords) then
             seen_keys[key] = true
             if preset.kind == "region_group" then
                 table.insert(matched_folders, {
@@ -2821,9 +2771,12 @@ function DataGov:search(query, page)
             return
         end
         for __, book in ipairs(books) do
+            if #results >= MAX_SEARCH_BOOKS then
+                break
+            end
             if
                 not seen_books[book.id]
-                and matchesText(needle, book.display_title, book.title, book.authors, book.description)
+                and matchesAnyNeedle(needles, book.display_title, book.title, book.authors, book.description)
             then
                 seen_books[book.id] = true
                 table.insert(results, book)
@@ -2846,6 +2799,12 @@ function DataGov:search(query, page)
         end
     end
 
+    -- 零延遲搜尋臺北市出版品（委派至 api/taipei_pub.lua，未快取分類會於卡片附帶提示）
+    TaipeiPub.search(needles, matchesAnyNeedle, seen_books, results, matched_folders, {
+        max_books = MAX_SEARCH_TAIPEI_BOOKS,
+        max_folders = MAX_SEARCH_INDEX_FOLDERS,
+    })
+
     -- 同步以本機／快取探索索引做零延遲關鍵字比對，回傳資料夾卡供直接點入
     local idx_items = loadIndexForSearch()
     if idx_items then
@@ -2853,7 +2812,7 @@ function DataGov:search(query, page)
             if #matched_folders >= MAX_SEARCH_INDEX_FOLDERS then
                 break
             end
-            if matchesText(needle, item.title, item.agency, item.summary) then
+            if matchesAnyNeedle(needles, item.title, item.agency, item.summary) then
                 local card = buildExploreFolderCards({ item })[1]
                 card.source_id = DataGov.ID
                 table.insert(matched_folders, card)

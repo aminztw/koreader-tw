@@ -1,4 +1,4 @@
--- 維基文庫（Chinese Wikisource）：透過 MediaWiki API 搜尋，透過 WS-Export 匯出乾淨 EPUB 3 / TXT
+-- 維基開放書庫（表驅動）：整合維基文庫、維基導遊、維基教科書、維基百科
 local JSON = require("json")
 local Source = require("kaijuan.api.source")
 local Book = require("kaijuan.api.book")
@@ -6,28 +6,390 @@ local Http = require("kaijuan.util.http")
 local StringUtil = require("kaijuan.util.stringutil")
 local Settings = require("kaijuan.settings.settings")
 local Cache = require("kaijuan.util.cache")
+local Updater = require("kaijuan.util.updater")
 
 local Wikisource = Source:extend {
     ID = "wikisource",
-    NAME = "維基文庫",
+    NAME = "維基開放書庫",
     CAN_BROWSE = true,
+    REQUIRES_NETWORK_FOR_SAVE = true,
 }
 
-local API_BASE = "https://zh.wikisource.org/w/api.php"
 local WS_EXPORT_BASE = "https://ws-export.wmcloud.org/"
 local RESULTS_PER_PAGE = 20
+local CROSS_SITE_LIMIT = 5
 local CATEGORY_LIMIT = 30
 local EXPORT_TIMEOUT = 90
+local PARSE_TIMEOUT = 45
+local SEARCH_TIMEOUT = 20
+local CROSS_SITE_TIMEOUT = 8
+local PREFIX_SEARCH_LIMIT = 50
 local CATEGORY_CACHE_TTL = 300
 
+Wikisource.CC_LICENSE_LABEL = "CC BY-SA 4.0（創用 CC 姓名標示-相同方式分享 4.0 國際）"
+Wikisource.WIKI_NOISE_CSS = table.concat({
+    ".navbox, .vertical-navbox, .sistersitebox, .ambox, .tmbox, .ombox,",
+    ".cmbox, .fmbox, .mbox-small, .metadata, .mw-empty-elt, .noprint,",
+    ".mw-editsection { display: none; }",
+}, " ")
+
+Wikisource.WIKIMEDIA_SITES = {
+    {
+        id = "wikisource",
+        domain = "zh.wikisource.org",
+        name = "維基文庫",
+        tag = "[文庫]",
+        subtitle = "古籍・詩詞・史書",
+        export_mode = "wsexport",
+        file_prefix = "",
+        featured_queries = {},
+    },
+    {
+        id = "wikivoyage",
+        domain = "zh.wikivoyage.org",
+        name = "維基導遊",
+        tag = "[導遊]",
+        subtitle = "城市・景點攻略",
+        export_mode = "clean_html",
+        file_prefix = "[導遊] ",
+        categories = {
+            {
+                key = "tw",
+                title = "臺灣熱門城市與離島",
+                summary = "臺北、臺南、高雄、花蓮、澎湖、金門等 12 地攻略",
+                items = {
+                    { title = "臺北", description = "臺灣首都城市導覽、景點與美食攻略" },
+                    { title = "新北", description = "九份、淡水、平溪與北海岸行程" },
+                    { title = "桃園", description = "大溪老街、石門水庫與機場周邊旅遊" },
+                    { title = "臺中", description = "藝文特區、夜市美食與山海線景點" },
+                    { title = "南投", description = "日月潭、清境農場、溪頭與合歡山" },
+                    { title = "嘉義", description = "阿里山門戶、文化路夜市與木都風情" },
+                    { title = "臺南", description = "府城古蹟、小吃與文化散步路線" },
+                    { title = "高雄", description = "港都景點、藝術特區與交通資訊" },
+                    { title = "屏東", description = "墾丁國家公園、小琉球與南國海岸" },
+                    { title = "花蓮", description = "太魯閣、東海岸與縱谷自然旅遊指南" },
+                    { title = "澎湖", description = "離島跳島、古厝聚落與花火季節攻略" },
+                    { title = "金門", description = "戰地史蹟、閩南建築與在地風物" },
+                },
+            },
+            {
+                key = "jp",
+                title = "日本熱門城市與地區",
+                summary = "東京、京都、大阪、北海道、沖繩等 12 地攻略",
+                items = {
+                    { title = "東京", description = "日本首都分區景點、交通與住宿攻略" },
+                    { title = "京都", description = "日本古都寺社、嵐山與四季散策指南" },
+                    { title = "大阪", description = "關西美食、道頓堀與周邊一日遊" },
+                    { title = "奈良", description = "東大寺、奈良公園與歷史古蹟巡禮" },
+                    { title = "神戶", description = "港灣異人館、有馬溫泉與六甲山夜景" },
+                    { title = "北海道", description = "札幌、小樽、富良野與四季旅遊路線" },
+                    { title = "札幌", description = "雪祭、時計台、湯咖哩與近郊景點" },
+                    { title = "沖繩", description = "那霸市區、海島自駕與文化景點" },
+                    { title = "福岡", description = "博多拉麵、屋台文化與九州交通樞紐" },
+                    { title = "金澤", description = "兼六園、東茶屋街與北陸工藝文化" },
+                    { title = "名古屋", description = "名古屋城、中部旅遊與特色美食" },
+                    { title = "橫濱", description = "港未來、中華街與鎌倉一日順遊" },
+                },
+            },
+            {
+                key = "asia",
+                title = "亞洲精選旅遊",
+                summary = "首爾、曼谷、新加坡、香港、河內等 10 地攻略",
+                items = {
+                    { title = "首爾", description = "景福宮、弘大、明洞與漢江散策" },
+                    { title = "釜山", description = "海雲台、甘川洞文化村與港灣海鮮" },
+                    { title = "曼谷", description = "寺廟巡禮、水上市場與城市夜市" },
+                    { title = "清邁", description = "泰北古城、咖啡廳與山區文化體驗" },
+                    { title = "新加坡", description = "花園城市、濱海灣與多元文化街區" },
+                    { title = "吉隆坡", description = "雙子星塔、老城區與馬來華人美食" },
+                    { title = "香港", description = "維港天際線、離島郊山與茶餐廳文化" },
+                    { title = "澳門", description = "世遺歷史城區與葡式建築風情" },
+                    { title = "河內", description = "三十六古街、還劍湖與越北文化" },
+                    { title = "峇里島", description = "烏布稻田、海神廟與南洋度假攻略" },
+                },
+            },
+            {
+                key = "world",
+                title = "歐美與大洋洲",
+                summary = "倫敦、巴黎、羅馬、紐約、雪梨等 10 地攻略",
+                items = {
+                    { title = "倫敦", description = "大英博物館、西敏寺與泰晤士河畔" },
+                    { title = "巴黎", description = "羅浮宮、艾菲爾鐵塔與塞納河左岸" },
+                    { title = "羅馬", description = "古羅馬競技場、梵蒂岡與廣場文化" },
+                    { title = "巴塞隆納", description = "高第建築巡禮、蘭布拉大道與地中海" },
+                    { title = "布拉格", description = "查理大橋、舊城廣場與波希米亞風情" },
+                    { title = "維也納", description = "音樂之都、皇宮建築與百年咖啡館" },
+                    { title = "紐約", description = "曼哈頓地標、中央公園與世界級博物館" },
+                    { title = "舊金山", description = "金門大橋、叮噹車與灣區海岸風光" },
+                    { title = "溫哥華", description = "史丹利公園、山海景觀與多元社區" },
+                    { title = "雪梨", description = "雪梨歌劇院、港灣大橋與藍山國家公園" },
+                },
+            },
+            {
+                key = "cat:Category:台灣城市",
+                title = "線上分類：臺灣城市",
+                summary = "即時瀏覽維基導遊更多臺灣城市條目（需連網）",
+            },
+            {
+                key = "cat:Category:日本城市",
+                title = "線上分類：日本城市",
+                summary = "即時瀏覽維基導遊更多日本城市條目（需連網）",
+            },
+        },
+    },
+    {
+        id = "wikibooks",
+        domain = "zh.wikibooks.org",
+        name = "維基教科書",
+        tag = "[教科書]",
+        subtitle = "開放教材・學習指南",
+        export_mode = "clean_html",
+        file_prefix = "[教科書] ",
+        categories = {
+            {
+                key = "cs",
+                title = "程式與科技",
+                summary = "Python、C語言、Linux、HTML、Git 等 10 本開放教材",
+                items = {
+                    { title = "Python", description = "Python 程式設計入門與實作教材" },
+                    { title = "C語言", description = "C 語言基礎語法、指標與系統程式設計" },
+                    { title = "C++", description = "物件導向、STL 與現代 C++ 程式設計" },
+                    { title = "Java", description = "Java 核心語法與物件導向開發指南" },
+                    { title = "JavaScript", description = "網頁前端腳本語言入門教材" },
+                    { title = "HTML", description = "網頁標記語言基礎與排版實務" },
+                    { title = "CSS", description = "網頁樣式設計、版面配置與響應式排版" },
+                    { title = "Linux", description = "Linux 作業系統操作與指令學習手冊" },
+                    { title = "Git", description = "分散式版本控制系統操作指南" },
+                    { title = "SQL", description = "關聯式資料庫查詢語法與設計入門" },
+                },
+            },
+            {
+                key = "stem",
+                title = "數理與自然",
+                summary = "微積分、線性代數、物理、化學等 8 本教材",
+                items = {
+                    { title = "微積分", description = "極限、微分、積分與應用基礎" },
+                    { title = "線性代數", description = "矩陣、向量空間與線性變換講義" },
+                    { title = "機率與統計", description = "機率分佈、統計推論與資料分析" },
+                    { title = "離散數學", description = "邏輯、集合、圖論與組合計數" },
+                    { title = "普通物理學", description = "力學、熱學、電磁學與光學基礎" },
+                    { title = "有機化學", description = "有機化合物結構、命名與反應原理" },
+                    { title = "生物學", description = "細胞、遺傳、演化與生態學導論" },
+                    { title = "天文學", description = "太陽系、恆星演化與宇宙結構簡介" },
+                },
+            },
+            {
+                key = "lang",
+                title = "語言學習",
+                summary = "日語、英語、韓語、法語等 8 本語言教材",
+                items = {
+                    { title = "日語", description = "五十音、基礎文法與日常會話教材" },
+                    { title = "英語", description = "英文文法、閱讀與常用句型學習指南" },
+                    { title = "韓語", description = "韓文字母、發音規則與生活會話" },
+                    { title = "法語", description = "法語發音、詞性變化與基礎會話" },
+                    { title = "德語", description = "德語語法、名詞格位與日常表達" },
+                    { title = "西班牙語", description = "西語發音、動詞變位與入門閱讀" },
+                    { title = "拉丁語", description = "古典拉丁文文法與詞彙入門" },
+                    { title = "世界語", description = "國際輔助語語法結構與速成教材" },
+                },
+            },
+            {
+                key = "humanities",
+                title = "人文與實用",
+                summary = "經濟學、心理學、哲學、食譜等 8 本指南",
+                items = {
+                    { title = "經濟學", description = "個體與總體經濟學基礎概念" },
+                    { title = "心理學", description = "認知、發展、社會心理學導論" },
+                    { title = "哲學", description = "西洋與東方哲學基本議題與流派" },
+                    { title = "邏輯學", description = "命題邏輯、推理原則與常見謬誤" },
+                    { title = "音樂理論", description = "樂理、音程、和弦與節奏基礎" },
+                    { title = "攝影", description = "曝光三角、構圖技巧與光影實務" },
+                    { title = "中醫基礎理論", description = "陰陽五行、臟象與經絡概念入門" },
+                    { title = "食譜", description = "各式家常料理與烘焙做法整理" },
+                },
+            },
+        },
+    },
+    {
+        id = "wikipedia",
+        domain = "zh.wikipedia.org",
+        name = "維基百科",
+        tag = "[百科]",
+        subtitle = "知識・專題長文",
+        export_mode = "clean_html",
+        file_prefix = "[百科] ",
+        categories = {
+            {
+                key = "tw",
+                title = "臺灣人文與地理",
+                summary = "臺灣歷史、玉山、阿里山、故宮、高鐵等 12 篇專題",
+                items = {
+                    { title = "臺灣歷史", description = "從史前時期到當代的臺灣歷史總覽" },
+                    { title = "臺灣原住民族", description = "各族群分布、語言與文化傳統" },
+                    { title = "玉山", description = "臺灣與東北亞最高峰的地理與生態" },
+                    { title = "阿里山", description = "森林鐵路、雲海日出與高山人文" },
+                    { title = "太魯閣國家公園", description = "立霧溪大理石峽谷與自然生態" },
+                    { title = "日月潭", description = "臺灣最大天然湖泊與邵族文化" },
+                    { title = "國立故宮博物院", description = "典藏華夏文物藝術的歷史與館藏介紹" },
+                    { title = "台灣高速鐵路", description = "臺灣南北高速鐵路建設與營運歷程" },
+                    { title = "臺灣鐵路", description = "環島鐵路系統百年發展與路線介紹" },
+                    { title = "臺灣茶文化", description = "烏龍茶、東方美人與臺灣製茶工藝" },
+                    { title = "臺灣小吃", description = "融合多元族群與地方物產的飲食文化" },
+                    { title = "臺北101", description = "建築結構、阻尼器與臺北城市地標" },
+                },
+            },
+            {
+                key = "history",
+                title = "世界歷史與文明",
+                summary = "絲綢之路、文藝復興、大航海時代等 10 篇長文",
+                items = {
+                    { title = "絲綢之路", description = "連結歐亞文明的古代貿易與文化走廊" },
+                    { title = "日本戰國時代", description = "群雄割據、織豐政權與關原之戰" },
+                    { title = "明治維新", description = "十九世紀日本現代化改革與社會轉型" },
+                    { title = "文藝復興", description = "歐洲十四至十七世紀的人文與藝術革新" },
+                    { title = "大航海時代", description = "十五至十七世紀的全球航路探索與交流" },
+                    { title = "工業革命", description = "蒸汽機、工廠制度與現代社會誕生" },
+                    { title = "古希臘", description = "城邦制度、哲學、民主與奧林匹克" },
+                    { title = "羅馬帝國", description = "橫跨歐亞非的帝國政治、法律與建築" },
+                    { title = "古埃及", description = "尼羅河文明、金字塔與象形文字" },
+                    { title = "鄭和下西洋", description = "明初大規模航海遠征與亞非貿易往來" },
+                },
+            },
+            {
+                key = "science",
+                title = "科學與技術",
+                summary = "量子力學、相對論、人工智慧、黑洞等 10 篇長文",
+                items = {
+                    { title = "量子力學", description = "微觀物理世界的基本理論與發展史" },
+                    { title = "相對論", description = "愛因斯坦的狹義與廣義相對論概要" },
+                    { title = "人工智慧", description = "人工智慧技術脈絡、應用與倫理討論" },
+                    { title = "黑洞", description = "事件視界、形成機制與天文觀測" },
+                    { title = "演化", description = "自然選擇、物種起源與現代演化理論" },
+                    { title = "DNA", description = "脫氧核糖核酸結構、複製與遺傳密碼" },
+                    { title = "半導體", description = "電晶體、積體電路與現代電子產業基石" },
+                    { title = "網際網路", description = "全球電腦網路架構、協定與演進歷程" },
+                    { title = "氣候變遷", description = "全球暖化科學證據、影響與減緩策略" },
+                    { title = "疫苗", description = "免疫原理、發展歷史與公共衛生意義" },
+                },
+            },
+            {
+                key = "culture",
+                title = "文化、藝術與生活",
+                summary = "茶、咖啡、圍棋、浮世繪、建築等 10 篇長文",
+                items = {
+                    { title = "茶", description = "茶樹栽培、製茶工藝與世界茶文化" },
+                    { title = "咖啡", description = "咖啡品種、烘焙萃取與全球歷史" },
+                    { title = "圍棋", description = "古老策略棋藝的規則、美學與發展" },
+                    { title = "浮世繪", description = "江戶時代木版畫藝術與對西洋繪畫影響" },
+                    { title = "書法", description = "漢字書寫藝術、字體演變與歷代名家" },
+                    { title = "印刷術", description = "雕版、活字印刷對知識傳播的革命" },
+                    { title = "爵士樂", description = "即興演奏、藍調根源與二十世紀音樂史" },
+                    { title = "電影史", description = "從無聲電影到數位影像的藝術演變" },
+                    { title = "睡眠", description = "睡眠週期、生理機能與健康研究" },
+                    { title = "冥想", description = "正念與各傳統靜心方法的歷史與研究" },
+                },
+            },
+            {
+                key = "cat:Category:典範條目",
+                title = "線上分類：典範條目",
+                summary = "維基百科最高品質長文，適合電子紙深讀（需連網）",
+            },
+            {
+                key = "cat:Category:優良條目",
+                title = "線上分類：優良條目",
+                summary = "經過同儕評選的高品質專題條目（需連網）",
+            },
+        },
+    },
+}
+
+Wikisource.SITE_MAP = {}
+for __, site in ipairs(Wikisource.WIKIMEDIA_SITES) do
+    Wikisource.SITE_MAP[site.id] = site
+end
+
 local category_cache = Cache.new(CATEGORY_CACHE_TTL, 32)
+local cached_ua = nil
+
+function Wikisource.getSite(site_id)
+    if type(site_id) == "string" and Wikisource.SITE_MAP[site_id] then
+        return Wikisource.SITE_MAP[site_id]
+    end
+    return Wikisource.SITE_MAP.wikisource
+end
+
+function Wikisource.getUserAgent()
+    if cached_ua then
+        return cached_ua
+    end
+    local ver = "1.4.2"
+    if Updater and type(Updater.getCurrentVersion) == "function" then
+        local ok, v = pcall(Updater.getCurrentVersion)
+        if ok and StringUtil.assertValidString(v) then
+            ver = v
+        end
+    end
+    cached_ua = string.format("kaijuan.koplugin/%s (https://github.com/aminztw/kaijuan.koplugin)", ver)
+    return cached_ua
+end
 
 function Wikisource.clearCache()
     category_cache:clear()
+    cached_ua = nil
+end
+
+local function wikiHttpOpts(timeout)
+    local ua = Wikisource.getUserAgent()
+    return {
+        timeout = timeout or SEARCH_TIMEOUT,
+        user_agent = ua,
+        headers = { ["User-Agent"] = ua },
+    }
+end
+
+local function siteApiBase(site_id)
+    local site = Wikisource.getSite(site_id)
+    return "https://" .. site.domain .. "/w/api.php"
+end
+
+local function buildCanonicalUrl(site, page_title)
+    return string.format("https://%s/wiki/%s", site.domain, StringUtil.urlEncode(page_title))
+end
+
+local function formatWikiDisplayTitle(site, page_title, override_display)
+    local base = override_display or page_title
+    if site.id == "wikisource" then
+        return base
+    end
+    return site.tag .. " " .. base
+end
+
+local function formatWikiFileTitle(site, page_title)
+    return (site.file_prefix or "") .. page_title
+end
+
+local function preferredFormat()
+    for __, ft in ipairs(Settings:getPreferredFileTypes()) do
+        if ft == "epub" or ft == "txt" then
+            return ft
+        end
+    end
+    return "epub"
 end
 
 function Wikisource:needsOnline(url)
     if not url or url == "" then
+        return false
+    end
+    local site_id, sub_key = url:match("^wikisource:site:([%w_]+):(.+)$")
+    if site_id and Wikisource.SITE_MAP[site_id] then
+        if sub_key:match("^cat:") then
+            return true
+        end
+        return false
+    end
+    local site_only = url:match("^wikisource:site:([%w_]+)$")
+    if site_only and Wikisource.SITE_MAP[site_only] then
         return false
     end
     local key = url:match("^wikisource:([%w_]+)$")
@@ -239,25 +601,19 @@ Wikisource.CURATED_LISTS = {
     vernacular_lit = Wikisource.VERNACULAR_LIT,
 }
 
-local function preferredFormat()
-    for __, ft in ipairs(Settings:getPreferredFileTypes()) do
-        if ft == "epub" or ft == "txt" then
-            return ft
-        end
-    end
-    return "epub"
-end
-
-function Wikisource.buildSearchUrl(query, page, script)
+function Wikisource.buildSearchUrl(query, page, script, site_id, limit)
+    local site = Wikisource.getSite(site_id)
     page = page or 1
-    local offset = (page - 1) * RESULTS_PER_PAGE
+    limit = tonumber(limit) or RESULTS_PER_PAGE
+    local offset = (page - 1) * limit
     local params = {
         "action=query",
         "list=search",
         "srsearch=" .. StringUtil.urlEncode(query),
         "srnamespace=0",
-        "srlimit=" .. tostring(RESULTS_PER_PAGE),
+        "srlimit=" .. tostring(limit),
         "format=json",
+        "utf8=1",
     }
     if offset > 0 then
         table.insert(params, "sroffset=" .. tostring(offset))
@@ -265,7 +621,35 @@ function Wikisource.buildSearchUrl(query, page, script)
     if script == "zh-hant" or script == "zh-hans" then
         table.insert(params, "variant=" .. script)
     end
-    return API_BASE .. "?" .. table.concat(params, "&")
+    return siteApiBase(site.id) .. "?" .. table.concat(params, "&")
+end
+
+function Wikisource.buildParseUrl(page_title, site_id)
+    local site = Wikisource.getSite(site_id)
+    local params = {
+        "action=parse",
+        "page=" .. StringUtil.urlEncode(page_title),
+        "prop=text|displaytitle",
+        "redirects=1",
+        "disableeditsection=1",
+        "format=json",
+        "utf8=1",
+        "variant=zh-tw",
+    }
+    return siteApiBase(site.id) .. "?" .. table.concat(params, "&")
+end
+
+function Wikisource.buildPrefixSearchUrl(page_title, site_id)
+    local site = Wikisource.getSite(site_id)
+    local params = {
+        "action=query",
+        "list=prefixsearch",
+        "pssearch=" .. StringUtil.urlEncode(page_title .. "/"),
+        "pslimit=" .. tostring(PREFIX_SEARCH_LIMIT),
+        "format=json",
+        "utf8=1",
+    }
+    return siteApiBase(site.id) .. "?" .. table.concat(params, "&")
 end
 
 function Wikisource.buildExportUrl(page_title, file_type)
@@ -302,32 +686,63 @@ local function extractAuthor(snippet)
     return StringUtil.assertValidString(author) and author or nil
 end
 
-function Wikisource.parseSearchResults(body, file_type)
+local function makeWikiBook(site, fields, fallback_id)
+    local page_title = fields.page_title or fields.title
+    local is_clean = (site.export_mode == "clean_html")
+    local file_type = is_clean and "html" or (fields.file_type or preferredFormat())
+    local raw_display = fields.display_title or page_title
+    local book_fields = {
+        id = fields.id or fallback_id,
+        wiki_site = site.id,
+        wiki_domain = site.domain,
+        wiki_name = site.name,
+        wiki_tag = site.tag,
+        export_mode = site.export_mode,
+        page_title = page_title,
+        title = formatWikiFileTitle(site, page_title),
+        authors = fields.authors or (is_clean and site.name or nil),
+        language = "中文",
+        file_type = file_type,
+        file_size = fields.file_size,
+        description = fields.description,
+        is_local_html = is_clean or nil,
+        is_chapter = fields.is_chapter or nil,
+        source_url = buildCanonicalUrl(site, page_title),
+    }
+    local book = Book.new(Wikisource.ID, book_fields, fallback_id)
+    book.display_title = formatWikiDisplayTitle(site, page_title, raw_display)
+    return book
+end
+
+function Wikisource.parseSearchResults(body, file_type, site_id, limit)
+    local site = Wikisource.getSite(site_id)
     local ok, data = pcall(JSON.decode, body)
     if not ok or type(data) ~= "table" or type(data.query) ~= "table" or type(data.query.search) ~= "table" then
-        return nil, "無法解析維基文庫回應"
+        return nil, "無法解析" .. site.name .. "回應"
     end
 
-    file_type = file_type or preferredFormat()
+    local effective_type = (site.export_mode == "clean_html") and "html" or (file_type or preferredFormat())
+    local id_prefix = (site.id == "wikisource") and "ws_" or (site.id .. "_")
     local books = {}
+    local seen = {}
     for __, item in ipairs(data.query.search) do
         if type(item) == "table" and StringUtil.assertValidString(item.title) then
             local title = item.title
             local is_disambig = title:find("消歧義", 1, true) or title:find("消歧义", 1, true)
-            if not is_disambig then
-                local pageid = tonumber(item.pageid) or title
-                local author = extractAuthor(item.snippet)
+            local pageid = tonumber(item.pageid) or title
+            local dedup_key = site.id .. ":" .. tostring(pageid)
+            if not is_disambig and not seen[dedup_key] then
+                seen[dedup_key] = true
+                local author = (site.id == "wikisource") and extractAuthor(item.snippet) or site.name
                 local size_bytes = tonumber(item.size)
-                local id = "ws_" .. tostring(pageid)
+                local id = id_prefix .. tostring(pageid)
                 table.insert(
                     books,
-                    Book.new(Wikisource.ID, {
+                    makeWikiBook(site, {
                         id = id,
                         page_title = title,
-                        title = title,
                         authors = author,
-                        language = "中文",
-                        file_type = file_type,
+                        file_type = effective_type,
                         file_size = Book.formatSize(size_bytes),
                         description = item.snippet and StringUtil.stripTags(item.snippet) or nil,
                     }, id)
@@ -336,29 +751,76 @@ function Wikisource.parseSearchResults(body, file_type)
         end
     end
 
+    local page_limit = tonumber(limit) or RESULTS_PER_PAGE
     local next_page = nil
     if type(data["continue"]) == "table" and tonumber(data["continue"].sroffset) then
         local sroffset = tonumber(data["continue"].sroffset)
-        next_page = math.floor(sroffset / RESULTS_PER_PAGE) + 1
+        next_page = math.floor(sroffset / page_limit) + 1
     end
     return books, nil, next_page
 end
 
-function Wikisource:search(query, page)
+function Wikisource.searchSite(site_id, query, page, limit, timeout)
+    local site = Wikisource.getSite(site_id)
     page = page or 1
-    query = StringUtil.trim(query)
+    limit = tonumber(limit) or RESULTS_PER_PAGE
+    query = StringUtil.trim(query or "")
     if query == "" then
         return {}, nil, nil
     end
-    local url = Wikisource.buildSearchUrl(query, page, Settings:getScript())
-    local body, err, status = Http.getBody(url)
+    local url = Wikisource.buildSearchUrl(query, page, Settings:getScript(), site.id, limit)
+    local body, err, status = Http.getBody(url, wikiHttpOpts(tonumber(timeout) or SEARCH_TIMEOUT))
     if not body or (status and status >= 400) then
-        return nil, err or string.format("維基文庫回應錯誤（HTTP %s）", tostring(status))
+        return nil, err or string.format("%s回應錯誤（HTTP %s）", site.name, tostring(status))
     end
-    return Wikisource.parseSearchResults(body, preferredFormat())
+    local ft = (site.export_mode == "clean_html") and "html" or preferredFormat()
+    return Wikisource.parseSearchResults(body, ft, site.id, limit)
 end
 
-function Wikisource.buildCategoryUrl(category_title, cmcontinue, script)
+function Wikisource.searchAllSites(query, limit_per_site)
+    local trimmed = StringUtil.trim(query or "")
+    if trimmed == "" then
+        return { books = {}, folders = {}, errors = {}, queries = {}, next_pages = {} }
+    end
+    local limit = tonumber(limit_per_site) or CROSS_SITE_LIMIT
+    local books = {}
+    local errors = {}
+    local seen = {}
+
+    for __, site in ipairs(Wikisource.WIKIMEDIA_SITES) do
+        local found, err = Wikisource.searchSite(site.id, trimmed, 1, limit, CROSS_SITE_TIMEOUT)
+        if found then
+            for __, b in ipairs(found) do
+                local key = tostring(b.wiki_site or site.id) .. ":" .. tostring(b.id or b.page_title)
+                if not seen[key] then
+                    seen[key] = true
+                    table.insert(books, b)
+                end
+            end
+        elseif err then
+            table.insert(errors, {
+                source_id = site.id,
+                name = site.name,
+                error = err,
+            })
+        end
+    end
+
+    return {
+        books = books,
+        folders = {},
+        errors = errors,
+        queries = { trimmed },
+        next_pages = {},
+    }
+end
+
+-- 全域搜尋預設僅查維基文庫，避免拖慢電子紙裝置
+function Wikisource:search(query, page)
+    return Wikisource.searchSite("wikisource", query, page, RESULTS_PER_PAGE)
+end
+
+function Wikisource.buildCategoryUrl(category_title, cmcontinue, script, site_id)
     local params = {
         "action=query",
         "list=categorymembers",
@@ -367,6 +829,7 @@ function Wikisource.buildCategoryUrl(category_title, cmcontinue, script)
         "cmtype=page",
         "cmlimit=" .. tostring(CATEGORY_LIMIT),
         "format=json",
+        "utf8=1",
     }
     if StringUtil.assertValidString(cmcontinue) then
         table.insert(params, "cmcontinue=" .. StringUtil.urlEncode(cmcontinue))
@@ -374,10 +837,11 @@ function Wikisource.buildCategoryUrl(category_title, cmcontinue, script)
     if script == "zh-hant" or script == "zh-hans" then
         table.insert(params, "variant=" .. script)
     end
-    return API_BASE .. "?" .. table.concat(params, "&")
+    return siteApiBase(site_id or "wikisource") .. "?" .. table.concat(params, "&")
 end
 
-function Wikisource.parseCategoryResults(body, file_type)
+function Wikisource.parseCategoryResults(body, file_type, site_id)
+    local site = Wikisource.getSite(site_id or "wikisource")
     local ok, data = pcall(JSON.decode, body)
     if
         not ok
@@ -385,10 +849,11 @@ function Wikisource.parseCategoryResults(body, file_type)
         or type(data.query) ~= "table"
         or type(data.query.categorymembers) ~= "table"
     then
-        return nil, "無法解析維基文庫分類回應"
+        return nil, "無法解析" .. site.name .. "分類回應"
     end
 
-    file_type = file_type or preferredFormat()
+    local effective_type = (site.export_mode == "clean_html") and "html" or (file_type or preferredFormat())
+    local id_prefix = (site.id == "wikisource") and "ws_" or (site.id .. "_")
     local books = {}
     for __, item in ipairs(data.query.categorymembers) do
         if type(item) == "table" and StringUtil.assertValidString(item.title) then
@@ -397,15 +862,13 @@ function Wikisource.parseCategoryResults(body, file_type)
             local is_disambig = title:find("消歧義", 1, true) or title:find("消歧义", 1, true)
             if not is_subpage and not is_disambig then
                 local pageid = tonumber(item.pageid) or title
-                local id = "ws_" .. tostring(pageid)
+                local id = id_prefix .. tostring(pageid)
                 table.insert(
                     books,
-                    Book.new(Wikisource.ID, {
+                    makeWikiBook(site, {
                         id = id,
                         page_title = title,
-                        title = title,
-                        language = "中文",
-                        file_type = file_type,
+                        file_type = effective_type,
                     }, id)
                 )
             end
@@ -419,6 +882,145 @@ function Wikisource.parseCategoryResults(body, file_type)
     return books, nil, next_cont
 end
 
+function Wikisource.parsePrefixSearchResults(body, parent_title, site_id)
+    local site = Wikisource.getSite(site_id or "wikibooks")
+    local ok, data = pcall(JSON.decode, body)
+    if
+        not ok
+        or type(data) ~= "table"
+        or type(data.query) ~= "table"
+        or type(data.query.prefixsearch) ~= "table"
+    then
+        return nil, "無法解析子頁面清單"
+    end
+
+    local prefix = tostring(parent_title or "") .. "/"
+    local chapters = {}
+    local seen = {}
+    for __, item in ipairs(data.query.prefixsearch) do
+        if type(item) == "table" and StringUtil.assertValidString(item.title) then
+            local title = item.title
+            local pageid = tonumber(item.pageid) or title
+            local dedup_key = site.id .. ":" .. tostring(pageid)
+            if title ~= parent_title and title:sub(1, #prefix) == prefix and not seen[dedup_key] then
+                seen[dedup_key] = true
+                local label = title:sub(#prefix + 1)
+                local id = site.id .. "_" .. tostring(pageid)
+                table.insert(
+                    chapters,
+                    makeWikiBook(site, {
+                        id = id,
+                        page_title = title,
+                        display_title = label ~= "" and label or title,
+                        authors = site.name,
+                        description = parent_title .. " · 章節",
+                        is_chapter = true,
+                    }, id)
+                )
+            end
+        end
+    end
+    return chapters, nil
+end
+
+function Wikisource.fetchSubpages(site_id, page_title)
+    if not StringUtil.assertValidString(page_title) then
+        return {}, nil
+    end
+    local url = Wikisource.buildPrefixSearchUrl(page_title, site_id or "wikibooks")
+    local body, err, status = Http.getBody(url, wikiHttpOpts(SEARCH_TIMEOUT))
+    if not body or (status and status >= 400) then
+        return nil, err or string.format("無法取得子頁面清單（HTTP %s）", tostring(status))
+    end
+    return Wikisource.parsePrefixSearchResults(body, page_title, site_id or "wikibooks")
+end
+
+-- 分層 HTML 清洗：平層安全移除 script/style/noscript/註解/媒體/嵌入標籤、事件屬性與 <a> 外殼（絕不使用正則刪巢狀 div）
+function Wikisource.cleanWikiHtml(raw_html)
+    if type(raw_html) ~= "string" then
+        return ""
+    end
+    local s = raw_html
+    s = s:gsub("<!%-%-.-%-%->", "")
+    s = s:gsub("<[Ss][Cc][Rr][Ii][Pp][Tt][^>]*>.-</[Ss][Cc][Rr][Ii][Pp][Tt]>", "")
+    s = s:gsub("<[Ss][Tt][Yy][Ll][Ee][^>]*>.-</[Ss][Tt][Yy][Ll][Ee]>", "")
+    s = s:gsub("<[Nn][Oo][Ss][Cc][Rr][Ii][Pp][Tt][^>]*>.-</[Nn][Oo][Ss][Cc][Rr][Ii][Pp][Tt]>", "")
+    s = s:gsub("<[Ii][Mm][Gg][^>]*/?>", "")
+    s = s:gsub("<[Ii][Ff][Rr][Aa][Mm][Ee][^>]*>.-</[Ii][Ff][Rr][Aa][Mm][Ee]>", "")
+    s = s:gsub("<[Ii][Ff][Rr][Aa][Mm][Ee][^>]*/?>", "")
+    s = s:gsub("<[Aa][Uu][Dd][Ii][Oo][^>]*>.-</[Aa][Uu][Dd][Ii][Oo]>", "")
+    s = s:gsub("<[Aa][Uu][Dd][Ii][Oo][^>]*/?>", "")
+    s = s:gsub("<[Vv][Ii][Dd][Ee][Oo][^>]*>.-</[Vv][Ii][Dd][Ee][Oo]>", "")
+    s = s:gsub("<[Vv][Ii][Dd][Ee][Oo][^>]*/?>", "")
+    s = s:gsub("<[Oo][Bb][Jj][Ee][Cc][Tt][^>]*>.-</[Oo][Bb][Jj][Ee][Cc][Tt]>", "")
+    s = s:gsub("<[Oo][Bb][Jj][Ee][Cc][Tt][^>]*/?>", "")
+    s = s:gsub("<[Ee][Mm][Bb][Ee][Dd][^>]*/?>", "")
+    s = s:gsub("<[Ff][Oo][Rr][Mm][^>]*>.-</[Ff][Oo][Rr][Mm]>", "")
+    s = s:gsub("<[Ff][Oo][Rr][Mm][^>]*/?>", "")
+    s = s:gsub("<[Ss][Vv][Gg][^>]*>.-</[Ss][Vv][Gg]>", "")
+    s = s:gsub("<[Ss][Vv][Gg][^>]*/?>", "")
+    -- 剝除超連結外殼保留純文字，避免電子紙翻頁誤觸外部無效連結
+    s = s:gsub("<[Aa]%s[^>]*>", "")
+    s = s:gsub("<[Aa]>", "")
+    s = s:gsub("</[Aa]>", "")
+    -- 縱深防禦：移除殘留的內聯事件屬性（如 onclick="..." / onerror='...'）
+    s = s:gsub('%s+[Oo][Nn][%a]+%s*=%s*"[^"]*"', "")
+    s = s:gsub("%s+[Oo][Nn][%a]+%s*=%s*'[^']*'", "")
+    s = s:gsub("%s+[Oo][Nn][%a]+%s*=%s*[^%s>]+", "")
+    return StringUtil.trim(s)
+end
+
+function Wikisource.renderCleanHtml(site_or_id, page_title, raw_html, opts)
+    opts = opts or {}
+    local site = (type(site_or_id) == "table") and site_or_id or Wikisource.getSite(site_or_id)
+    local title = StringUtil.assertValidString(opts.display_title) and StringUtil.stripTags(opts.display_title)
+        or page_title
+    local cleaned_body = Wikisource.cleanWikiHtml(raw_html)
+    if cleaned_body == "" then
+        return nil, "條目內容為空"
+    end
+
+    local source_url = opts.source_url or buildCanonicalUrl(site, page_title)
+    local download_date = opts.download_date or os.date("%Y-%m-%d")
+    local HtmlBook = require("kaijuan.util.htmlbook")
+
+    return HtmlBook.renderArticleHtml({
+        title = title,
+        authors = site.name,
+        article_source_title = site.name .. "（" .. site.domain .. "）",
+        cover_brand = "維基開放書庫｜" .. site.name,
+        cover_meta_lines = {
+            "條目：" .. title,
+            "來源：" .. site.name .. "（" .. site.domain .. "）",
+            "下載日期：" .. download_date,
+            "授權：" .. Wikisource.CC_LICENSE_LABEL,
+        },
+        source_line = string.format("條目：%s · 來源：%s（%s）", title, site.name, site.domain),
+        footer_note = string.format("原始網址：%s · 下載日期：%s", source_url, download_date),
+        license_line = "授權：" .. Wikisource.CC_LICENSE_LABEL,
+        extra_css = Wikisource.WIKI_NOISE_CSS,
+        body_html = cleaned_body,
+    })
+end
+
+function Wikisource.parseParseResponse(body, site_id)
+    local site = Wikisource.getSite(site_id)
+    local ok, data = pcall(JSON.decode, body)
+    if not ok or type(data) ~= "table" then
+        return nil, nil, "無法解析" .. site.name .. "條目回應"
+    end
+    if type(data.error) == "table" then
+        return nil, nil, tostring(data.error.info or data.error.code or "條目不存在")
+    end
+    local parsed = data.parse
+    if type(parsed) ~= "table" or type(parsed.text) ~= "table" or not StringUtil.assertValidString(parsed.text["*"]) then
+        return nil, nil, "條目內文為空或格式異常"
+    end
+    local display = StringUtil.assertValidString(parsed.displaytitle) and StringUtil.stripTags(parsed.displaytitle)
+        or parsed.title
+    return parsed.text["*"], display, nil
+end
+
 local function findCategoryTitle(cat_key)
     for __, cat in ipairs(Wikisource.BROWSE_CATEGORIES) do
         if cat.key == cat_key then
@@ -428,23 +1030,148 @@ local function findCategoryTitle(cat_key)
     return cat_key:gsub("^cat:Category:", "")
 end
 
+local function wikisourceCategoryFolders()
+    local folders = {}
+    for __, cat in ipairs(Wikisource.BROWSE_CATEGORIES) do
+        table.insert(folders, {
+            id = "ws_cat_" .. cat.key,
+            title = cat.title,
+            summary = cat.summary,
+            url = "wikisource:" .. cat.key,
+            is_folder = true,
+        })
+    end
+    return folders
+end
+
 function Wikisource:browse(url)
     if not url or url == "" then
         local folders = {}
-        for __, cat in ipairs(Wikisource.BROWSE_CATEGORIES) do
+        for __, site in ipairs(Wikisource.WIKIMEDIA_SITES) do
             table.insert(folders, {
-                id = "ws_cat_" .. cat.key,
-                title = cat.title,
-                summary = cat.summary,
-                url = "wikisource:" .. cat.key,
+                id = "wiki_site_" .. site.id,
+                title = site.name,
+                summary = site.subtitle,
+                url = "wikisource:site:" .. site.id,
                 is_folder = true,
+                wiki_site = site.id,
             })
         end
         return {
-            title = "維基文庫中文書架",
+            title = "維基開放書庫",
             folders = folders,
             books = {},
             next_url = nil,
+            wiki_site = nil,
+        },
+            nil
+    end
+
+    local sub_site_id, sub_rest = url:match("^wikisource:site:([%w_]+):(.+)$")
+    if sub_site_id then
+        local site = Wikisource.SITE_MAP[sub_site_id]
+        if not site then
+            return nil, "無效的維基站點路徑"
+        end
+        local cat_rest = sub_rest:match("^cat:(.+)$")
+        if cat_rest then
+            local category_title, cmcontinue = cat_rest:match("^(.-)|cont:(.+)$")
+            if not category_title then
+                category_title = cat_rest
+                cmcontinue = nil
+            end
+            local script = Settings:getScript()
+            local file_type = (site.export_mode == "clean_html") and "html" or preferredFormat()
+            local cache_key = url .. "|" .. tostring(script) .. "|" .. tostring(file_type)
+            local cached = category_cache:get(cache_key)
+            if cached then
+                return cached, nil
+            end
+            local api_url = Wikisource.buildCategoryUrl(category_title, cmcontinue, script, site.id)
+            local body, err, status = Http.getBody(api_url, wikiHttpOpts(SEARCH_TIMEOUT))
+            if not body or (status and status >= 400) then
+                return nil, err or string.format("%s回應錯誤（HTTP %s）", site.name, tostring(status))
+            end
+            local books, parse_err, next_cont = Wikisource.parseCategoryResults(body, file_type, site.id)
+            if not books then
+                return nil, parse_err
+            end
+            local next_url = next_cont
+                    and ("wikisource:site:" .. site.id .. ":cat:" .. category_title .. "|cont:" .. next_cont)
+                or nil
+            local cat_label = category_title:gsub("^Category:", "")
+            local result = {
+                title = site.name .. " · " .. cat_label,
+                folders = {},
+                books = books,
+                next_url = next_url,
+                wiki_site = site.id,
+            }
+            category_cache:set(cache_key, result)
+            return result, nil
+        end
+
+        for __, cat in ipairs(site.categories or {}) do
+            if cat.key == sub_rest and type(cat.items) == "table" then
+                local books = {}
+                for i, item in ipairs(cat.items) do
+                    local id = site.id .. "_" .. cat.key .. "_" .. tostring(i)
+                    table.insert(
+                        books,
+                        makeWikiBook(site, {
+                            id = id,
+                            page_title = item.title,
+                            authors = site.name,
+                            description = item.description,
+                        }, id)
+                    )
+                end
+                return {
+                    title = site.name .. " · " .. cat.title,
+                    folders = {},
+                    books = books,
+                    next_url = nil,
+                    wiki_site = site.id,
+                },
+                    nil
+            end
+        end
+        return nil, "無效的" .. site.name .. "分類路徑"
+    end
+
+    local site_id = url:match("^wikisource:site:([%w_]+)$")
+    if site_id then
+        local site = Wikisource.SITE_MAP[site_id]
+        if not site then
+            return nil, "無效的維基站點路徑"
+        end
+        if site.id == "wikisource" then
+            return {
+                title = "維基開放書庫 · 維基文庫",
+                folders = wikisourceCategoryFolders(),
+                books = {},
+                next_url = nil,
+                wiki_site = "wikisource",
+            },
+                nil
+        end
+        local folders = {}
+        for __, cat in ipairs(site.categories or {}) do
+            table.insert(folders, {
+                id = site.id .. "_cat_" .. cat.key,
+                title = cat.title,
+                summary = cat.summary,
+                url = "wikisource:site:" .. site.id .. ":" .. cat.key,
+                is_folder = true,
+                wiki_site = site.id,
+            })
+        end
+        return {
+            title = "維基開放書庫 · " .. site.name,
+            folders = folders,
+            books = {},
+            next_url = nil,
+            wiki_site = site.id,
         },
             nil
     end
@@ -453,19 +1180,19 @@ function Wikisource:browse(url)
     local curated_key = url:match("^wikisource:([%w_]+)$")
     local curated_list = curated_key and Wikisource.CURATED_LISTS[curated_key] or nil
     if curated_list then
+        local ws_site = Wikisource.getSite("wikisource")
         local books = {}
         for i, item in ipairs(curated_list) do
             local id_prefix = (curated_key == "classics") and "ws_classic_" or ("ws_" .. curated_key .. "_")
             local id = id_prefix .. tostring(i)
             table.insert(
                 books,
-                Book.new(Wikisource.ID, {
+                makeWikiBook(ws_site, {
                     id = id,
                     page_title = item.title,
-                    title = item.display_title or item.title,
+                    display_title = item.display_title or item.title,
                     authors = item.authors,
                     description = item.description,
-                    language = "中文",
                     file_type = file_type,
                 }, id)
             )
@@ -475,6 +1202,7 @@ function Wikisource:browse(url)
             folders = {},
             books = books,
             next_url = nil,
+            wiki_site = "wikisource",
         },
             nil
     end
@@ -498,7 +1226,7 @@ function Wikisource:browse(url)
     end
 
     local api_url = Wikisource.buildCategoryUrl(category_title, cmcontinue, script)
-    local body, err, status = Http.getBody(api_url)
+    local body, err, status = Http.getBody(api_url, wikiHttpOpts(SEARCH_TIMEOUT))
     if not body or (status and status >= 400) then
         return nil, err or string.format("維基文庫回應錯誤（HTTP %s）", tostring(status))
     end
@@ -514,12 +1242,17 @@ function Wikisource:browse(url)
         folders = {},
         books = books,
         next_url = next_url,
+        wiki_site = "wikisource",
     }
     category_cache:set(cache_key, result)
     return result, nil
 end
 
 function Wikisource:resolveDownload(book)
+    local site = Wikisource.getSite(book and book.wiki_site or "wikisource")
+    if site.export_mode ~= "wsexport" then
+        return nil, site.name .. "僅支援離線潔淨 HTML 模式，不使用 WS Export"
+    end
     local page_title = book.page_title or book.display_title or book.title
     if not StringUtil.assertValidString(page_title) then
         return nil, "缺少維基文庫條目標題"
@@ -529,7 +1262,45 @@ function Wikisource:resolveDownload(book)
     return url, nil, {
         timeout = EXPORT_TIMEOUT,
         file_type = file_type,
+        user_agent = Wikisource.getUserAgent(),
     }
+end
+
+function Wikisource:saveBook(book, dest_path, part_path, opts)
+    opts = opts or {}
+    local site = Wikisource.getSite(book and book.wiki_site or "wikisource")
+    if site.export_mode ~= "clean_html" then
+        return nil, "此站點不支援離線 HTML 轉存模式"
+    end
+    local page_title = book.page_title or book.display_title or book.title
+    if not StringUtil.assertValidString(page_title) then
+        return nil, "缺少條目標題"
+    end
+
+    local parse_url = Wikisource.buildParseUrl(page_title, site.id)
+    local body, err, status = Http.getBody(parse_url, wikiHttpOpts(PARSE_TIMEOUT))
+    if not body or (status and status >= 400) then
+        return nil, err or string.format("%s回應錯誤（HTTP %s）", site.name, tostring(status))
+    end
+
+    local raw_html, parsed_title, parse_err = Wikisource.parseParseResponse(body, site.id)
+    if not raw_html then
+        return nil, parse_err
+    end
+
+    local html, render_err = Wikisource.renderCleanHtml(site, page_title, raw_html, {
+        display_title = parsed_title or page_title,
+        source_url = book.source_url,
+    })
+    if not html then
+        return nil, render_err
+    end
+
+    return Http.saveContent(html, dest_path, {
+        file_type = "html",
+        part_path = part_path,
+        overwrite = opts.overwrite == true,
+    })
 end
 
 return Wikisource

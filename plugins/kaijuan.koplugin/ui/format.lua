@@ -21,12 +21,12 @@ Format.SOURCE_INFO = {
         download_tip = "提示：書目來自寶島書庫（epub.tw），皆為創用 CC 或公開授權繁體中文電子書。",
     },
     wikisource = {
-        display_name = "維基文庫",
+        display_name = "維基開放書庫",
         short_name = "維基文庫",
-        badge = "免費古典名著、詩詞與史書",
-        summary = "古籍、詩詞、史書、儒道、中醫與臺灣方志",
-        download_tip = "提示：維基文庫會即時打包最新電子書，大部頭作品可能需要 10～60 秒，請稍候。",
-        download_waiting_note = "維基文庫即時打包中，請稍候",
+        badge = "維基文庫・導遊・教科書・百科",
+        summary = "古籍名著、旅遊攻略、開放教材與專題長文",
+        download_tip = "提示：維基文庫即時打包電子書（約 10～60 秒）；導遊、教科書與百科會自動轉為離線潔淨 HTML。",
+        download_waiting_note = "維基書庫處理中，請稍候",
     },
     gutenberg = {
         display_name = "古騰堡中文書庫",
@@ -57,6 +57,22 @@ Format.SOURCE_INFO = {
         summary = "現行憲法、六法與各機關法規命令",
         download_tip = "資料來源：法務部全國法規資料庫（law.moj.gov.tw）。"
             .. "依《著作權法》第 9 條，憲法、法律、命令不得為著作權之標的。",
+    },
+    moex = {
+        display_name = "考選部歷屆試題",
+        short_name = "考選部",
+        badge = "考畢試題與答案 · 著作權法第 9 條",
+        summary = "高普初考、公務人員特考與專技歷屆 PDF",
+        download_tip = "資料來源：考選部考畢試題查詢平臺（依《著作權法》第 9 條公有領域自由利用）。"
+            .. "建議開啟 KOReader 自動裁邊或頁面重排（Reflow）閱讀。",
+    },
+    openmuseum = {
+        display_name = "開放博物館",
+        short_name = "開放博物館",
+        badge = "中研院數位文化中心 · 開放授權特展",
+        summary = "歷史考古、藝術文化、自然科學與攝影生活線上展示",
+        download_tip = "資料來源：開放博物館（openmuseum.tw）。僅收錄符合開放授權門檻之主題展示，"
+            .. "單件受授權限制展品已自動略過；含 NC 條款者僅供個人非商業閱讀。",
     },
     cbeta = {
         display_name = "CBETA 中華電子佛典",
@@ -304,6 +320,13 @@ function Format.friendlyError(err)
     elseif lower:find("404", 1, true) then
         return "找不到此書籍或目錄（HTTP 404），可能已被移除或改名。"
             .. "建議點首頁右上角選單「更新本地索引」或檢查外掛更新。"
+    elseif
+        lower:find("permission denied", 1, true)
+        or lower:find("eacces", 1, true)
+        or lower:find("read-only file system", 1, true)
+    then
+        return "沒有寫入資料夾的權限（Permission denied）。"
+            .. "Android 裝置請至系統設定開啟 KOReader「所有檔案存取權限」，或更換下載資料夾。"
     elseif
         lower:find("certificate", 1, true)
         or lower:find("ssl", 1, true)

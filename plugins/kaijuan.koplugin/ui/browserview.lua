@@ -9,6 +9,100 @@ local UIKit = require("kaijuan.ui.uikit")
 
 local BrowserView = {}
 
+local function recordLastShelf(source, url, title, on_shelves_changed)
+    if source and StringUtil.assertValidString(source.ID) then
+        Settings:setLastShelf({
+            source_id = source.ID,
+            url = url or "",
+            title = title or source.NAME or "",
+            source_name = source.NAME or "",
+        })
+    end
+    if type(on_shelves_changed) == "function" then
+        on_shelves_changed()
+    end
+end
+
+function BrowserView.openBookWithChapters(deps, book, source, on_open_book, refresh_cb, download_direct)
+    local fallback = function()
+        if download_direct then
+            BookDialog.downloadBook(book, on_open_book, refresh_cb)
+        else
+            BookDialog.show(book, on_open_book, refresh_cb)
+        end
+    end
+    if
+        not (
+            book
+            and book.wiki_site == "wikibooks"
+            and not book.is_chapter
+            and source
+            and type(source.fetchSubpages) == "function"
+        )
+    then
+        fallback()
+        return
+    end
+    UIKit.runAsyncTask(deps, {
+        message = "正在檢查《" .. (book.page_title or book.display_title or "教科書") .. "》章節清單…",
+        require_online = true,
+        work = function()
+            return source.fetchSubpages("wikibooks", book.page_title)
+        end,
+        on_done = function(completed, chapters)
+            if not completed then
+                return
+            end
+            if not chapters or #chapters == 0 then
+                fallback()
+                return
+            end
+            local ch_dialog
+            local buttons = {
+                {
+                    {
+                        text = "主頁：" .. tostring(book.page_title or book.display_title),
+                        callback = function()
+                            deps.UIManager:close(ch_dialog)
+                            fallback()
+                        end,
+                    },
+                },
+            }
+            for __, ch in ipairs(chapters) do
+                local chosen = ch
+                table.insert(buttons, {
+                    {
+                        text = "章節：" .. tostring(chosen.display_title or chosen.page_title),
+                        callback = function()
+                            deps.UIManager:close(ch_dialog)
+                            if download_direct then
+                                BookDialog.downloadBook(chosen, on_open_book, refresh_cb)
+                            else
+                                BookDialog.show(chosen, on_open_book, refresh_cb)
+                            end
+                        end,
+                    },
+                })
+            end
+            table.insert(buttons, {
+                {
+                    text = "取消",
+                    callback = function()
+                        deps.UIManager:close(ch_dialog)
+                    end,
+                },
+            })
+            ch_dialog = deps.ButtonDialog:new {
+                title = "選擇要閱讀或下載的章節",
+                title_align = "left",
+                buttons = buttons,
+            }
+            deps.UIManager:show(ch_dialog)
+        end,
+    })
+end
+
 -- 純資料輔助：依關鍵字本地過濾書架目錄與書目（支援繁簡雙向，不發網路請求）
 function BrowserView.filterShelfItems(data, query)
     data = data or {}
@@ -183,12 +277,16 @@ local function buildFolderCard(deps, width, folder, show_parent, on_open)
     local desc_text = StringUtil.assertValidString(folder.summary)
             and StringUtil.trim(StringUtil.collapseWhitespace(folder.summary))
         or "分類目錄 · 點此瀏覽內容"
+    local sid = folder.source_id
+        or (type(show_parent) == "table" and show_parent.source and show_parent.source.ID)
+        or nil
     return UIKit.createActionCard(deps, {
         width = width,
         pad_v = sc(6),
         btn_height = sc(40),
         btn_text = "開啟",
         btn_primary = false,
+        accent_color = sid and UIKit.getSourceColor(deps, sid) or nil,
         show_parent = show_parent,
         on_button = on_open,
         on_tap = on_open,
@@ -223,8 +321,14 @@ local function buildBookCard(deps, width, book, show_parent, on_open_detail, on_
     local existing_path = (not book.is_indirect)
             and Book.existingPath(book, Settings:getDownloadDir(), Settings:getGroupBySource())
         or nil
+    local meta_widget
     if existing_path then
-        meta = "✓ 已下載 · " .. meta
+        local badge = UIKit.createStatusBadge(deps, "✓ 已下載", "success")
+        local bsz = badge and badge.getSize and badge:getSize()
+        local bw = (bsz and tonumber(bsz.w)) or sc(64)
+        local badge_gap = sc(6)
+        local meta_max_w = math.max(sc(40), 1000)
+        meta_widget = { badge = badge, gap = badge_gap, bw = bw, meta = meta, max_w = meta_max_w }
     end
 
     local is_indirect = book.is_indirect == true
@@ -251,10 +355,35 @@ local function buildBookCard(deps, width, book, show_parent, on_open_detail, on_
         btn_height = sc(40),
         btn_text = btn_text,
         btn_primary = btn_primary,
+        btn_tone = existing_path and "success" or nil,
+        accent_color = UIKit.getSourceColor(deps, book.source),
         show_parent = show_parent,
         on_button = btn_cb,
         on_tap = on_open_detail,
         build_left = function(left_w)
+            local meta_row
+            if meta_widget then
+                meta_row = deps.HorizontalGroup:new {
+                    align = "center",
+                    meta_widget.badge,
+                    deps.HorizontalSpan:new { width = meta_widget.gap },
+                    deps.TextWidget:new {
+                        text = meta_widget.meta,
+                        face = deps.getFace(15, true),
+                        bold = true,
+                        fgcolor = deps.Blitbuffer.COLOR_BLACK,
+                        max_width = math.max(sc(40), left_w - meta_widget.bw - meta_widget.gap),
+                    },
+                }
+            else
+                meta_row = deps.TextWidget:new {
+                    text = meta,
+                    face = deps.getFace(15, true),
+                    bold = true,
+                    fgcolor = deps.Blitbuffer.COLOR_BLACK,
+                    max_width = left_w,
+                }
+            end
             return deps.VerticalGroup:new {
                 align = "left",
                 deps.TextWidget:new {
@@ -272,13 +401,7 @@ local function buildBookCard(deps, width, book, show_parent, on_open_detail, on_
                     max_width = left_w,
                 },
                 deps.VerticalSpan:new { width = sc(1) },
-                deps.TextWidget:new {
-                    text = meta,
-                    face = deps.getFace(15, true),
-                    bold = true,
-                    fgcolor = deps.Blitbuffer.COLOR_BLACK,
-                    max_width = left_w,
-                },
+                meta_row,
             }
         end,
     })
@@ -499,6 +622,7 @@ local function buildResultsViewClass(deps)
                 text_font_size = 16,
                 min_font_size = 14,
                 bold = false,
+                tone = "accent",
                 bordersize = sc(1),
                 border_color = deps.Blitbuffer.COLOR_DARK_GRAY,
                 show_parent = self,
@@ -562,9 +686,31 @@ local function buildResultsViewClass(deps)
                         self:refresh()
                     end
                     card = buildBookCard(deps, content_w, book, self, function()
-                        BookDialog.show(book, self.on_open_book, refresh_cb)
+                        local src = book and book.source and Sources.get(book.source)
+                        if
+                            book
+                            and book.wiki_site == "wikibooks"
+                            and not book.is_chapter
+                            and src
+                            and type(src.fetchSubpages) == "function"
+                        then
+                            BrowserView.openBookWithChapters(deps, book, src, self.on_open_book, refresh_cb, false)
+                        else
+                            BookDialog.show(book, self.on_open_book, refresh_cb)
+                        end
                     end, function()
-                        BookDialog.downloadBook(book, self.on_open_book, refresh_cb)
+                        local src = book and book.source and Sources.get(book.source)
+                        if
+                            book
+                            and book.wiki_site == "wikibooks"
+                            and not book.is_chapter
+                            and src
+                            and type(src.fetchSubpages) == "function"
+                        then
+                            BrowserView.openBookWithChapters(deps, book, src, self.on_open_book, refresh_cb, true)
+                        else
+                            BookDialog.downloadBook(book, self.on_open_book, refresh_cb)
+                        end
                     end)
                 end
                 table.insert(cards_col, card)
@@ -664,9 +810,29 @@ local function buildShelfViewClass(deps)
             for j = i, math.min(i + 1, #chips) do
                 local chip = chips[j]
                 table.insert(row, {
-                    text = string.format("%s（%d）", chip.label, chip.count),
+                    text = chip.count and string.format("%s（%d）", chip.label, chip.count) or tostring(chip.label or ""),
                     callback = function()
                         deps.UIManager:close(dialog)
+                        if chip.url and self.source and type(self.source.browse) == "function" then
+                            local data, err = self.source:browse(chip.url)
+                            if data then
+                                local new_title = data.title or (self.current and self.current.title)
+                                self.current = {
+                                    url = chip.url,
+                                    title = new_title,
+                                    data = data,
+                                }
+                                self.filter_query = ""
+                                self.page = 1
+                                recordLastShelf(self.source, chip.url, new_title, self.on_shelves_changed)
+                                self:refresh()
+                            elseif err then
+                                deps.UIManager:show(deps.InfoMessage:new {
+                                    text = "載入篩選清單失敗：\n" .. UIKit.friendlyError(err),
+                                })
+                            end
+                            return
+                        end
                         self.filter_query = chip.label
                         self.page = 1
                         self:refresh()
@@ -976,13 +1142,15 @@ local function buildShelfViewClass(deps)
                     data = self.current.data,
                     page = self.page,
                 })
+                local new_title = data.title or folder.title or self.source.NAME
                 self.current = {
                     url = folder.url,
-                    title = data.title or folder.title or self.source.NAME,
+                    title = new_title,
                     data = data,
                 }
                 self.filter_query = ""
                 self.page = 1
+                recordLastShelf(self.source, folder.url, new_title, self.on_shelves_changed)
                 self:refresh()
             end,
         })
@@ -1047,6 +1215,102 @@ local function buildShelfViewClass(deps)
         })
     end
 
+    function View:openWikiSearchDialog(wiki_site)
+        if not (self.source and type(self.source.searchSite) == "function") then
+            return nil
+        end
+        local site_info = (wiki_site and type(self.source.getSite) == "function")
+                and self.source.getSite(wiki_site)
+            or nil
+        local label = site_info and site_info.name or "維基開放書庫（跨 4 站，每站最多 5 筆）"
+        local dialog
+        dialog = deps.InputDialog:new {
+            title = "搜尋" .. label,
+            input_hint = "輸入條目或書名關鍵字",
+            buttons = {
+                {
+                    {
+                        text = "取消",
+                        callback = function()
+                            deps.UIManager:close(dialog)
+                        end,
+                    },
+                    {
+                        text = "搜尋",
+                        is_enter_default = true,
+                        callback = function()
+                            local query = StringUtil.trim(dialog:getInputText() or "")
+                            if query == "" then
+                                return
+                            end
+                            deps.UIManager:close(dialog)
+                            UIKit.runAsyncTask(deps, {
+                                message = "正在搜尋《" .. query .. "》…",
+                                require_online = true,
+                                work = function()
+                                    if site_info then
+                                        local found, err, next_page = self.source.searchSite(site_info.id, query, 1)
+                                        if not found then
+                                            return {
+                                                books = {},
+                                                folders = {},
+                                                errors = {
+                                                    { source_id = site_info.id, name = site_info.name, error = err },
+                                                },
+                                                queries = { query },
+                                                next_pages = {},
+                                            }
+                                        end
+                                        return {
+                                            books = found,
+                                            folders = {},
+                                            errors = {},
+                                            queries = { query },
+                                            next_pages = next_page and {
+                                                [self.source.ID] = { query = query, page = next_page },
+                                            } or {},
+                                        }
+                                    end
+                                    return self.source.searchAllSites(query, 5)
+                                end,
+                                on_done = function(completed, result)
+                                    if not completed or not result then
+                                        return
+                                    end
+                                    local res_title = (site_info and site_info.name or "維基開放書庫")
+                                        .. "："
+                                        .. query
+                                    BrowserView.showSearchResults(
+                                        res_title,
+                                        result,
+                                        self.on_open_book,
+                                        nil,
+                                        nil,
+                                        {
+                                            on_downloaded = self.on_downloaded,
+                                            on_new_search = function()
+                                                self:openWikiSearchDialog(wiki_site)
+                                            end,
+                                        }
+                                    )
+                                end,
+                            })
+                        end,
+                    },
+                },
+            },
+        }
+        deps.UIManager:show(dialog)
+        if type(dialog.onShowKeyboard) == "function" then
+            dialog:onShowKeyboard()
+        end
+        return dialog
+    end
+
+    function View:openBookWithChapters(book, refresh_cb, download_direct)
+        BrowserView.openBookWithChapters(deps, book, self.source, self.on_open_book, refresh_cb, download_direct)
+    end
+
     function View:buildLayout()
         local sc = deps.sc
         local sw = deps.Device.screen:getWidth()
@@ -1081,7 +1345,8 @@ local function buildShelfViewClass(deps)
         local can_add_custom = (depth == 0) and self.source and (type(self.source.discover) == "function")
         local right_buttons = {}
         local bookmark = data.bookmark_entry
-        if type(bookmark) == "table" and StringUtil.assertValidString(bookmark.id) then
+        local has_dataset_bookmark = type(bookmark) == "table" and StringUtil.assertValidString(bookmark.id)
+        if has_dataset_bookmark then
             local is_saved = false
             for __, existing in ipairs(Settings:getDataGovDatasets()) do
                 if existing.id == bookmark.id then
@@ -1113,6 +1378,49 @@ local function buildShelfViewClass(deps)
                     self:refresh()
                 end,
             })
+        elseif
+            self.source
+            and StringUtil.assertValidString(self.source.ID)
+            and (depth > 0 or StringUtil.assertValidString(self.current and self.current.url))
+        then
+            local cur_url = (self.current and self.current.url) or ""
+            local cur_title = (self.current and self.current.title) or self.source.NAME or ""
+            local is_pinned = Settings:isShelfPinned(self.source.ID, cur_url)
+            table.insert(right_buttons, {
+                text = is_pinned and "★ 常逛" or "☆ 常逛",
+                width = sc(78),
+                primary = is_pinned,
+                callback = function()
+                    if is_pinned then
+                        Settings:removePinnedShelf(self.source.ID, cur_url)
+                        deps.UIManager:show(deps.InfoMessage:new {
+                            text = "已取消常逛收藏。",
+                            timeout = 2,
+                        })
+                    else
+                        local added, add_err = Settings:addPinnedShelf({
+                            source_id = self.source.ID,
+                            url = cur_url,
+                            title = cur_title,
+                            source_name = self.source.NAME or "",
+                        })
+                        if not added then
+                            deps.UIManager:show(deps.InfoMessage:new {
+                                text = tostring(add_err),
+                            })
+                            return
+                        end
+                        deps.UIManager:show(deps.InfoMessage:new {
+                            text = "已加入「★ 常逛分類」！",
+                            timeout = 2,
+                        })
+                    end
+                    if type(self.on_shelves_changed) == "function" then
+                        self.on_shelves_changed()
+                    end
+                    self:refresh()
+                end,
+            })
         end
         if can_add_custom then
             table.insert(right_buttons, {
@@ -1120,6 +1428,15 @@ local function buildShelfViewClass(deps)
                 width = sc(70),
                 callback = function()
                     self:openDataGovCustomMenu()
+                end,
+            })
+        end
+        if self.source and type(self.source.searchSite) == "function" then
+            table.insert(right_buttons, {
+                text = "搜尋",
+                width = sc(70),
+                callback = function()
+                    self:openWikiSearchDialog(data.wiki_site)
                 end,
             })
         end
@@ -1167,6 +1484,7 @@ local function buildShelfViewClass(deps)
                 text_font_size = 16,
                 min_font_size = 14,
                 bold = false,
+                tone = "primary",
                 bordersize = sc(1),
                 border_color = deps.Blitbuffer.COLOR_DARK_GRAY,
                 show_parent = self,
@@ -1190,6 +1508,7 @@ local function buildShelfViewClass(deps)
                 text_font_size = 15,
                 min_font_size = 13,
                 bold = false,
+                tone = "chip",
                 bordersize = sc(1),
                 border_color = deps.Blitbuffer.COLOR_DARK_GRAY,
                 show_parent = self,
@@ -1260,9 +1579,31 @@ local function buildShelfViewClass(deps)
                         self:refresh()
                     end
                     card = buildBookCard(deps, content_w, book, self, function()
-                        BookDialog.show(book, self.on_open_book, refresh_cb)
+                        local src = book and book.source and Sources.get(book.source)
+                        if
+                            book
+                            and book.wiki_site == "wikibooks"
+                            and not book.is_chapter
+                            and src
+                            and type(src.fetchSubpages) == "function"
+                        then
+                            BrowserView.openBookWithChapters(deps, book, src, self.on_open_book, refresh_cb, false)
+                        else
+                            BookDialog.show(book, self.on_open_book, refresh_cb)
+                        end
                     end, function()
-                        BookDialog.downloadBook(book, self.on_open_book, refresh_cb)
+                        local src = book and book.source and Sources.get(book.source)
+                        if
+                            book
+                            and book.wiki_site == "wikibooks"
+                            and not book.is_chapter
+                            and src
+                            and type(src.fetchSubpages) == "function"
+                        then
+                            BrowserView.openBookWithChapters(deps, book, src, self.on_open_book, refresh_cb, true)
+                        else
+                            BookDialog.downloadBook(book, self.on_open_book, refresh_cb)
+                        end
                     end)
                 end
                 table.insert(cards_col, card)
@@ -1329,23 +1670,30 @@ function BrowserView.browseSource(source, initial_url, on_open_book, opts)
                 return nil
             end
             if not data then
-                deps.UIManager:show(deps.InfoMessage:new {
-                    text = "載入目錄失敗：\n" .. UIKit.friendlyError(err),
-                })
+                if type(opts.on_error) == "function" then
+                    opts.on_error(err)
+                else
+                    deps.UIManager:show(deps.InfoMessage:new {
+                        text = "載入目錄失敗：\n" .. UIKit.friendlyError(err),
+                    })
+                end
                 return nil
             end
+            local cur_title = data.title or source.NAME
+            recordLastShelf(source, initial_url, cur_title, opts.on_shelves_changed)
             local View = buildShelfViewClass(deps)
             local view = View:new {
                 source = source,
                 current = {
                     url = initial_url,
-                    title = data.title or source.NAME,
+                    title = cur_title,
                     data = data,
                 },
                 stack = {},
                 page = 1,
                 on_open_book = on_open_book,
                 on_downloaded = opts.on_downloaded,
+                on_shelves_changed = opts.on_shelves_changed,
             }
             deps.UIManager:show(view)
             return view

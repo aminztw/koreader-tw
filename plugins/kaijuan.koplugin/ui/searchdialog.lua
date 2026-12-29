@@ -73,6 +73,8 @@ function SearchDialog.executeSearch(query, on_open_book, on_browse_folder, opts)
     local offline_only_sources = {
         datagov = true,
         moj_law = true,
+        moex = true,
+        openmuseum = true,
         cbeta = true,
     }
     local need_online = false

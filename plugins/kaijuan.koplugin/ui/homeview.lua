@@ -9,6 +9,7 @@ local SearchDialog = require("kaijuan.ui.searchdialog")
 local BrowserView = require("kaijuan.ui.browserview")
 local LibraryDialog = require("kaijuan.ui.librarydialog")
 local SettingsDialog = require("kaijuan.ui.settingsdialog")
+local Format = require("kaijuan.ui.format")
 local UIKit = require("kaijuan.ui.uikit")
 
 local HomeView = {}
@@ -23,6 +24,181 @@ local function fileExists(path)
     end
     f:close()
     return true
+end
+
+local function removeSavedShelf(entry, kind)
+    if kind == "last" then
+        Settings:clearLastShelf()
+    elseif entry then
+        Settings:removePinnedShelf(entry.source_id, entry.url)
+    end
+end
+
+local function formatShelfEntryLabel(entry)
+    local title = (entry.title and entry.title ~= "") and entry.title or entry.source_name or entry.source_id
+    if entry.source_name and entry.source_name ~= "" and title ~= entry.source_name then
+        return string.format("%s · %s", entry.source_name, title)
+    end
+    return title
+end
+
+function HomeView.openSavedShelf(deps, entry, on_open_book, on_changed, kind)
+    deps = deps or UIKit.loadDeps()
+    if type(entry) ~= "table" or not StringUtil.assertValidString(entry.source_id) then
+        return nil
+    end
+    local label = formatShelfEntryLabel(entry)
+    local src = Sources.get(entry.source_id)
+    if not src then
+        deps.UIManager:show(deps.ConfirmBox:new {
+            text = string.format("找不到「%s」的書源（可能已移除或停用）。\n是否要移除這個捷徑？", label),
+            ok_text = "移除捷徑",
+            cancel_text = "取消",
+            ok_callback = function()
+                removeSavedShelf(entry, kind)
+                if type(on_changed) == "function" then
+                    on_changed()
+                end
+            end,
+        })
+        return nil
+    end
+    local target_url = (entry.url and entry.url ~= "") and entry.url or nil
+    return BrowserView.browseSource(src, target_url, on_open_book, {
+        on_downloaded = on_changed,
+        on_shelves_changed = on_changed,
+        on_error = function(err)
+            deps.UIManager:show(deps.ConfirmBox:new {
+                text = string.format(
+                    "無法開啟「%s」：\n%s\n\n是否要移除這個捷徑？",
+                    label,
+                    UIKit.friendlyError(err)
+                ),
+                ok_text = "移除捷徑",
+                cancel_text = "保留",
+                ok_callback = function()
+                    removeSavedShelf(entry, kind)
+                    if type(on_changed) == "function" then
+                        on_changed()
+                    end
+                end,
+            })
+        end,
+    })
+end
+
+local function showManagePinnedShelves(deps, on_open_book, on_changed)
+    local pinned = Settings:getPinnedShelves()
+    if #pinned == 0 then
+        deps.UIManager:show(deps.InfoMessage:new {
+            text = "目前還沒有常逛分類收藏。",
+        })
+        return nil
+    end
+    local dialog
+    local buttons = {}
+    for __, item in ipairs(pinned) do
+        local entry = item
+        local label = formatShelfEntryLabel(entry)
+        table.insert(buttons, {
+            {
+                text = label .. "（點此移除）",
+                callback = function()
+                    deps.UIManager:close(dialog)
+                    deps.UIManager:show(deps.ConfirmBox:new {
+                        text = string.format("確定要移除常逛分類「%s」嗎？", label),
+                        ok_text = "確認移除",
+                        cancel_text = "取消",
+                        ok_callback = function()
+                            Settings:removePinnedShelf(entry.source_id, entry.url)
+                            if type(on_changed) == "function" then
+                                on_changed()
+                            end
+                        end,
+                    })
+                end,
+            },
+        })
+    end
+    table.insert(buttons, {
+        {
+            text = "全部清除",
+            callback = function()
+                deps.UIManager:close(dialog)
+                deps.UIManager:show(deps.ConfirmBox:new {
+                    text = "確定要清除所有常逛分類收藏嗎？",
+                    ok_text = "全部清除",
+                    cancel_text = "取消",
+                    ok_callback = function()
+                        Settings:clearPinnedShelves()
+                        if type(on_changed) == "function" then
+                            on_changed()
+                        end
+                    end,
+                })
+            end,
+        },
+        {
+            text = "關閉",
+            callback = function()
+                deps.UIManager:close(dialog)
+            end,
+        },
+    })
+    dialog = deps.ButtonDialog:new {
+        title = "管理／移除常逛分類",
+        title_align = "left",
+        buttons = buttons,
+    }
+    deps.UIManager:show(dialog)
+    return dialog
+end
+
+function HomeView.showPinnedShelves(on_open_book, on_changed)
+    local deps = UIKit.loadDeps()
+    local pinned = Settings:getPinnedShelves()
+    if #pinned == 0 then
+        deps.UIManager:show(deps.InfoMessage:new {
+            text = "目前還沒有常逛分類收藏。\n進入任何分類後點右上角「☆ 常逛」即可加入。",
+        })
+        return nil
+    end
+    local dialog
+    local buttons = {}
+    for __, item in ipairs(pinned) do
+        local entry = item
+        table.insert(buttons, {
+            {
+                text = formatShelfEntryLabel(entry),
+                callback = function()
+                    deps.UIManager:close(dialog)
+                    HomeView.openSavedShelf(deps, entry, on_open_book, on_changed, "pinned")
+                end,
+            },
+        })
+    end
+    table.insert(buttons, {
+        {
+            text = "管理／移除常逛分類",
+            callback = function()
+                deps.UIManager:close(dialog)
+                showManagePinnedShelves(deps, on_open_book, on_changed)
+            end,
+        },
+        {
+            text = "關閉",
+            callback = function()
+                deps.UIManager:close(dialog)
+            end,
+        },
+    })
+    dialog = deps.ButtonDialog:new {
+        title = "★ 常逛分類（點一下快速前往）",
+        title_align = "left",
+        buttons = buttons,
+    }
+    deps.UIManager:show(dialog)
+    return dialog
 end
 
 function HomeView.showRecentDownloads(on_open_book, on_changed)
@@ -149,6 +325,7 @@ local function buildShelfCard(deps, width, entry, show_parent, on_open)
         btn_ratio = 0.26,
         btn_text = "前往逛逛",
         btn_primary = true,
+        accent_color = UIKit.getSourceColor(deps, entry.id),
         show_parent = show_parent,
         on_button = on_open,
         on_tap = on_open,
@@ -194,6 +371,7 @@ local function buildLibraryCard(deps, width, lib, show_parent, on_browse, on_man
         btn_text = "逛書庫",
         btn_primary = true,
         btn_min_font_size = 15,
+        accent_color = UIKit.getSourceColor(deps, sid),
         show_parent = show_parent,
         on_button = on_browse,
         on_tap = on_manage,
@@ -275,12 +453,17 @@ local function buildHomeViewClass(deps)
             work = function()
                 local DataGov = require("kaijuan.api.datagov")
                 local MojLaw = require("kaijuan.api.moj_law")
+                local Moex = require("kaijuan.api.moex")
+                local OpenMuseum = require("kaijuan.api.openmuseum")
                 local Cbeta = require("kaijuan.api.cbeta")
                 local lines = {}
                 local ok_cnt = 0
                 for __, job in ipairs({
                     { name = "臺灣政府書庫", fn = DataGov.updateLocalIndex },
+                    { name = "臺北市出版品書庫", fn = DataGov.updateTaipeiPubIndex },
                     { name = "全國法規資料庫", fn = MojLaw.updateLocalIndex },
+                    { name = "考選部歷屆試題", fn = Moex.updateLocalIndex },
+                    { name = "開放博物館", fn = OpenMuseum.updateLocalIndex },
                     { name = "CBETA 佛典", fn = Cbeta.updateLocalIndex },
                 }) do
                     local ok, meta, err = job.fn()
@@ -388,7 +571,7 @@ local function buildHomeViewClass(deps)
         end
         table.insert(items, {
             id = "update_indexes",
-            icon = "appbar.download",
+            icon = "cre.render.reload",
             text = "更新本地索引",
             callback = function()
                 self:updateLocalIndexes()
@@ -396,7 +579,7 @@ local function buildHomeViewClass(deps)
         })
         table.insert(items, {
             id = "check_update",
-            icon = "appbar.rotation",
+            icon = "appbar.tools",
             text = "檢查外掛更新",
             callback = function()
                 self:checkForUpdate()
@@ -455,7 +638,8 @@ local function buildHomeViewClass(deps)
                 padding_right = pad_h,
                 padding_top = sc(8),
                 padding_bottom = sc(8),
-                background = deps.Blitbuffer.COLOR_LIGHT_GRAY,
+                color = UIKit.getTheme(deps).is_color and UIKit.getTheme(deps).primary or nil,
+                background = UIKit.getTheme(deps).notice_bg,
                 radius = sc(4),
             }
         )
@@ -512,7 +696,7 @@ local function buildHomeViewClass(deps)
                 padding_top = s_pad_v,
                 padding_bottom = s_pad_v,
                 bordersize = sc(2),
-                color = deps.Blitbuffer.COLOR_BLACK,
+                color = UIKit.getTheme(deps).border_strong,
                 radius = sc(8),
             },
         })
@@ -521,6 +705,7 @@ local function buildHomeViewClass(deps)
         table.insert(items, deps.VerticalSpan:new { width = sc(10) })
 
         -- 搜尋範圍膠囊按鈕
+        local theme = UIKit.getTheme(deps)
         local scope_btn = UIKit.createButton(deps, {
             text = string.format("搜尋範圍：已啟用 %d / %d 個書源（點此切換）", enabled_count, total_sources),
             width = math.min(content_w, sc(480)),
@@ -529,7 +714,8 @@ local function buildHomeViewClass(deps)
             min_font_size = 14,
             bold = false,
             radius = sc(18),
-            border_color = deps.Blitbuffer.COLOR_DARK_GRAY,
+            tone = "chip",
+            border_color = theme.border,
             show_parent = self,
             callback = function()
                 SettingsDialog.showSourcePicker(function()
@@ -549,7 +735,8 @@ local function buildHomeViewClass(deps)
                 min_font_size = 14,
                 bold = false,
                 radius = sc(18),
-                border_color = deps.Blitbuffer.COLOR_DARK_GRAY,
+                tone = "chip",
+                border_color = theme.border,
                 show_parent = self,
                 callback = function()
                     HomeView.showRecentDownloads(self.on_open_book, function()
@@ -645,7 +832,7 @@ local function buildHomeViewClass(deps)
             align = "center",
             deps.LineWidget:new {
                 dimen = deps.Geom:new { w = content_w, h = sc(1) },
-                background = deps.Blitbuffer.COLOR_DARK_GRAY,
+                background = theme.divider,
             },
             deps.VerticalSpan:new { width = sc(8) },
             deps.TextWidget:new {
@@ -661,21 +848,116 @@ local function buildHomeViewClass(deps)
         return deps.VerticalGroup:new(items), footer
     end
 
+    function View:buildBrowseShortcutsBar(content_w)
+        local pinned = Settings:getPinnedShelves()
+        local last = Settings:getLastShelf()
+        if #pinned == 0 and not last then
+            return nil
+        end
+        local sc = deps.sc
+        local theme = UIKit.getTheme(deps)
+        local bar_h = sc(40)
+        local on_changed = function()
+            self:refresh()
+        end
+
+        if #pinned > 0 and last then
+            local gap = sc(8)
+            local half_w = math.floor((content_w - gap) / 2)
+            local last_title = (last.title ~= "" and last.title) or last.source_name or last.source_id
+            local left_btn = UIKit.createButton(deps, {
+                text = string.format("★ 常逛分類 (%d)", #pinned),
+                width = half_w,
+                height = bar_h,
+                text_font_size = 16,
+                min_font_size = 13,
+                bold = false,
+                radius = sc(18),
+                tone = "chip",
+                border_color = theme.border,
+                show_parent = self,
+                callback = function()
+                    HomeView.showPinnedShelves(self.on_open_book, on_changed)
+                end,
+            })
+            local right_btn = UIKit.createButton(deps, {
+                text = "↺ 上次：" .. Format.utf8Truncate(last_title, 14),
+                width = content_w - half_w - gap,
+                height = bar_h,
+                text_font_size = 16,
+                min_font_size = 13,
+                bold = false,
+                radius = sc(18),
+                tone = "chip",
+                border_color = theme.border,
+                show_parent = self,
+                callback = function()
+                    HomeView.openSavedShelf(deps, last, self.on_open_book, on_changed, "last")
+                end,
+            })
+            return deps.HorizontalGroup:new {
+                align = "center",
+                left_btn,
+                deps.HorizontalSpan:new { width = gap },
+                right_btn,
+            }
+        end
+
+        if #pinned > 0 then
+            return UIKit.createButton(deps, {
+                text = string.format("★ 常逛分類 (%d) · 點此快速前往", #pinned),
+                width = content_w,
+                height = bar_h,
+                text_font_size = 16,
+                min_font_size = 13,
+                bold = false,
+                radius = sc(18),
+                tone = "chip",
+                border_color = theme.border,
+                show_parent = self,
+                callback = function()
+                    HomeView.showPinnedShelves(self.on_open_book, on_changed)
+                end,
+            })
+        end
+
+        local last_title = (last.title ~= "" and last.title) or last.source_name or last.source_id
+        return UIKit.createButton(deps, {
+            text = "↺ 繼續上次瀏覽：" .. Format.utf8Truncate(last_title, 22),
+            width = content_w,
+            height = bar_h,
+            text_font_size = 16,
+            min_font_size = 13,
+            bold = false,
+            radius = sc(18),
+            tone = "chip",
+            border_color = theme.border,
+            show_parent = self,
+            callback = function()
+                HomeView.openSavedShelf(deps, last, self.on_open_book, on_changed, "last")
+            end,
+        })
+    end
+
     function View:buildBrowseTab(content_w, full_body_h, paged_body_h, browsable)
         local sc = deps.sc
         local card_gap = sc(6)
         local noop = function() end
+        local shortcut_bar = self:buildBrowseShortcutsBar(content_w)
+        local shortcut_h = shortcut_bar and (shortcut_bar:getSize().h + sc(8)) or 0
+        local adj_full_h = math.max(sc(140), full_body_h - shortcut_h)
+        local adj_paged_h = math.max(sc(140), paged_body_h - shortcut_h)
 
         local per_page = 1
         if #browsable > 0 then
             local sample = buildShelfCard(deps, content_w, browsable[1], self, noop)
             local ssz = sample and sample.getSize and sample:getSize()
             local sample_h = ((ssz and tonumber(ssz.h)) or sc(100)) + sc(2)
-            local fit_without_footer = UIKit.computePerPage(full_body_h, sample_h, card_gap)
+            local fit_without_footer = UIKit.computePerPage(adj_full_h, sample_h, card_gap)
             if #browsable <= fit_without_footer then
                 per_page = #browsable
             else
-                per_page = UIKit.computePerPage(paged_body_h, sample_h, card_gap)
+                per_page = UIKit.computePerPage(adj_paged_h, sample_h, card_gap)
             end
         end
         self.per_page = per_page
@@ -685,6 +967,10 @@ local function buildHomeViewClass(deps)
         self.total_pages = paged.total_pages
 
         local col = deps.VerticalGroup:new { align = "center" }
+        if shortcut_bar then
+            table.insert(col, shortcut_bar)
+            table.insert(col, deps.VerticalSpan:new { width = sc(8) })
+        end
         for idx, entry in ipairs(paged.items) do
             local chosen = entry
             table.insert(
@@ -692,6 +978,9 @@ local function buildHomeViewClass(deps)
                 buildShelfCard(deps, content_w, chosen, self, function()
                     BrowserView.browseSource(chosen.source, nil, self.on_open_book, {
                         on_downloaded = function()
+                            self:refresh()
+                        end,
+                        on_shelves_changed = function()
                             self:refresh()
                         end,
                     })
@@ -791,6 +1080,9 @@ local function buildHomeViewClass(deps)
                             on_downloaded = function()
                                 self:refresh()
                             end,
+                            on_shelves_changed = function()
+                                self:refresh()
+                            end,
                         })
                     else
                         deps.UIManager:show(deps.InfoMessage:new {
@@ -801,6 +1093,9 @@ local function buildHomeViewClass(deps)
                     LibraryDialog.showManageLibrary(entry, function(src, url)
                         BrowserView.browseSource(src, url, self.on_open_book, {
                             on_downloaded = function()
+                                self:refresh()
+                            end,
+                            on_shelves_changed = function()
                                 self:refresh()
                             end,
                         })

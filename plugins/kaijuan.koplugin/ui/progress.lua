@@ -99,13 +99,31 @@ function Progress.createToast(deps, text)
             width = label_w,
             alignment = "center",
         }
+        local border_color = deps.Blitbuffer.COLOR_BLACK
+        if deps.Blitbuffer and type(deps.Blitbuffer.colorFromString) == "function" then
+            local color_on = false
+            local dev = deps.Device
+            if dev and dev.screen and type(dev.screen.isColorEnabled) == "function" then
+                color_on = dev.screen:isColorEnabled() == true
+            end
+            if color_on then
+                local ok_s, Settings = pcall(require, "kaijuan.settings.settings")
+                local mode = (ok_s and Settings and Settings.getColorUI) and Settings:getColorUI() or "auto"
+                if mode ~= "bw" then
+                    local ok_c, c = pcall(deps.Blitbuffer.colorFromString, "#1F4E79")
+                    if ok_c and c then
+                        border_color = c
+                    end
+                end
+            end
+        end
         local card = deps.FrameContainer:new {
             padding = sc(20),
             padding_left = sc(24),
             padding_right = sc(24),
             radius = sc(6),
             bordersize = sc(2),
-            color = deps.Blitbuffer.COLOR_BLACK,
+            color = border_color,
             background = deps.Blitbuffer.COLOR_WHITE,
             label,
         }

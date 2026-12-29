@@ -5,9 +5,21 @@ local Gutenberg = require("kaijuan.api.gutenberg")
 local Archive = require("kaijuan.api.archive")
 local DataGov = require("kaijuan.api.datagov")
 local MojLaw = require("kaijuan.api.moj_law")
+local Moex = require("kaijuan.api.moex")
 local Cbeta = require("kaijuan.api.cbeta")
+local OpenMuseum = require("kaijuan.api.openmuseum")
 
-local BUILTIN_ORDER = { "datagov", "moj_law", "epubtw", "wikisource", "gutenberg", "archive", "cbeta" }
+local BUILTIN_ORDER = {
+    "datagov",
+    "openmuseum",
+    "wikisource",
+    "epubtw",
+    "gutenberg",
+    "archive",
+    "moj_law",
+    "moex",
+    "cbeta",
+}
 
 local Sources = {
     builtin = {
@@ -17,6 +29,8 @@ local Sources = {
         archive = Archive,
         datagov = DataGov,
         moj_law = MojLaw,
+        moex = Moex,
+        openmuseum = OpenMuseum,
         cbeta = Cbeta,
     },
     dynamic = {},

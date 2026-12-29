@@ -391,7 +391,7 @@ local function buildSettingsViewClass(deps)
         local history_count = #Settings:getSearchHistory()
 
         local card_gap = sc(9)
-        local cards_col = deps.VerticalGroup:new {
+        local card_items = {
             align = "center",
             buildSettingCard(deps, content_w, {
                 title = "繁簡雙向搜尋",
@@ -466,11 +466,39 @@ local function buildSettingsViewClass(deps)
             }),
         }
 
+        local dev = deps.Device
+        local has_color_cap = dev
+            and (
+                (dev.screen and type(dev.screen.isColorEnabled) == "function" and dev.screen:isColorEnabled() == true)
+                or (type(dev.hasColorScreen) == "function" and dev:hasColorScreen() == true)
+            )
+        if has_color_cap then
+            local color_mode = Settings:getColorUI()
+            local is_auto = (color_mode == "auto")
+            table.insert(card_items, deps.VerticalSpan:new { width = card_gap })
+            table.insert(
+                card_items,
+                buildSettingCard(deps, content_w, {
+                    title = "彩色介面主題",
+                    desc = "僅於彩色電子紙啟用柔和色條與淺底色塊，黑白機一律維持高對比黑白",
+                    button_text = is_auto and "自動彩墨" or "僅黑白",
+                    button_primary = is_auto,
+                    show_parent = self,
+                    callback = function()
+                        Settings:setColorUI(is_auto and "bw" or "auto")
+                        self:changed()
+                    end,
+                })
+            )
+        end
+
+        local cards_col = deps.VerticalGroup:new(card_items)
+
         local bottom_area = deps.VerticalGroup:new {
             align = "center",
             deps.LineWidget:new {
                 dimen = deps.Geom:new { w = content_w, h = sc(1) },
-                background = deps.Blitbuffer.COLOR_DARK_GRAY,
+                background = UIKit.getTheme(deps).divider,
             },
             deps.VerticalSpan:new { width = sc(10) },
             UIKit.createButton(deps, {

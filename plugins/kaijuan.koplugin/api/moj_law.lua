@@ -2,7 +2,7 @@
 local JSON = require("json")
 local Source = require("kaijuan.api.source")
 local Book = require("kaijuan.api.book")
-local DataGov = require("kaijuan.api.datagov")
+local HtmlBook = require("kaijuan.util.htmlbook")
 local Http = require("kaijuan.util.http")
 local IndexStore = require("kaijuan.util.index_store")
 local StringUtil = require("kaijuan.util.stringutil")
@@ -14,6 +14,7 @@ local MojLaw = Source:extend {
     NAME = "全國法規資料庫",
     CAN_BROWSE = true,
     REQUIRES_NETWORK_FOR_SAVE = true,
+    SELF_EXPANDS_ZH = true,
 }
 
 MojLaw.LAW_ALL_BASE = "https://law.moj.gov.tw/LawClass/LawAll.aspx?pcode="
@@ -27,13 +28,6 @@ local DATA_CACHE_TTL = 600
 local core_cache = nil
 local manifest_cache = nil
 local order_cache = Cache.new(DATA_CACHE_TTL, 16)
-
-local function stripBom(body)
-    if type(body) ~= "string" then
-        return ""
-    end
-    return (body:gsub("^\239\187\191", ""))
-end
 
 local function escapeHtml(text)
     if text == nil then
@@ -75,31 +69,7 @@ local function cleanInlineText(html_snippet)
 end
 
 local function localBaseDir()
-    local root = nil
-    local ok, Loader = pcall(require, "kaijuan_loader")
-    if ok and type(Loader) == "table" and type(Loader.getRoot) == "function" then
-        local r = Loader.getRoot()
-        if type(r) == "string" and r ~= "" then
-            root = r
-        end
-    end
-    if not root then
-        local src = debug.getinfo(1, "S").source
-        if type(src) == "string" and src:sub(1, 1) == "@" then
-            root = src:sub(2):match("^(.*)[/\\]api[/\\][^/\\]+$")
-        end
-    end
-    return (root or ".") .. "/" .. MojLaw.LOCAL_DIR_RELPATH
-end
-
-local function readLocalFile(filename)
-    local fh = io.open(localBaseDir() .. "/" .. filename, "rb")
-    if not fh then
-        return nil
-    end
-    local body = fh:read("*a")
-    fh:close()
-    return body
+    return IndexStore.resolvePluginPath(MojLaw.LOCAL_DIR_RELPATH)
 end
 
 function MojLaw.clearCache()
@@ -136,11 +106,8 @@ local function normalizeRecord(raw)
     }
 end
 
-local function parseRecordList(body)
-    local raw = stripBom(body)
-    local ok, decoded = pcall(JSON.decode, raw)
-    raw = nil
-    if not ok or type(decoded) ~= "table" then
+local function normalizeRecordList(decoded)
+    if type(decoded) ~= "table" then
         return nil, "無法解析法規索引 JSON"
     end
     local out = {}
@@ -150,9 +117,20 @@ local function parseRecordList(body)
             table.insert(out, rec)
         end
     end
+    return out, nil
+end
+
+local function parseRecordList(body)
+    local raw = IndexStore.stripBom(body)
+    local ok, decoded = pcall(JSON.decode, raw)
+    raw = nil
+    if not ok or type(decoded) ~= "table" then
+        return nil, "無法解析法規索引 JSON"
+    end
+    local out, err = normalizeRecordList(decoded)
     decoded = nil
     collectgarbage("step")
-    return out, nil
+    return out, err
 end
 
 function MojLaw.loadCoreLaws()
@@ -165,7 +143,7 @@ function MojLaw.loadCoreLaws()
         cache_path = IndexStore.cachePath("moj_law/manifest.json"),
     })
     manifest_src = msrc
-    local body = IndexStore.loadBest({
+    local body, __, __, decoded = IndexStore.loadBest({
         builtin_path = localBaseDir() .. "/laws_core.json",
         cache_path = IndexStore.cachePath("moj_law/laws_core.json"),
         is_array = true,
@@ -177,8 +155,14 @@ function MojLaw.loadCoreLaws()
             return nil, err or "找不到本機憲法與法律索引檔"
         end
         body = remote
+        decoded = nil
     end
-    local list, perr = parseRecordList(body)
+    local list, perr
+    if type(decoded) == "table" then
+        list, perr = normalizeRecordList(decoded)
+    else
+        list, perr = parseRecordList(body)
+    end
     if not list then
         return nil, perr
     end
@@ -190,7 +174,7 @@ function MojLaw.loadManifest()
     if manifest_cache then
         return manifest_cache, nil
     end
-    local body = IndexStore.loadBest({
+    local body, __, __, decoded = IndexStore.loadBest({
         builtin_path = localBaseDir() .. "/manifest.json",
         cache_path = IndexStore.cachePath("moj_law/manifest.json"),
     })
@@ -200,10 +184,14 @@ function MojLaw.loadManifest()
             return nil, err or "無法載入法規命令總目"
         end
         body = remote
+        decoded = nil
     end
-    local ok, decoded = pcall(JSON.decode, stripBom(body))
-    if not ok or type(decoded) ~= "table" then
-        return nil, "無法解析法規命令總目 JSON"
+    if type(decoded) ~= "table" then
+        local ok, parsed = pcall(JSON.decode, IndexStore.stripBom(body))
+        if not ok or type(parsed) ~= "table" then
+            return nil, "無法解析法規命令總目 JSON"
+        end
+        decoded = parsed
     end
     manifest_cache = decoded
     return decoded, nil
@@ -238,29 +226,16 @@ function MojLaw.loadOrderGroup(filename)
     if not StringUtil.assertValidString(filename) or not filename:match("^orders_[%w_]+%.json$") then
         return nil, "無效的法規命令索引檔名"
     end
-    local cached = order_cache:get(filename)
-    if cached then
-        return cached, nil
-    end
-    local body = readLocalFile(filename)
-    local http_err = nil
-    if not body then
-        local remote, err, status = Http.getBody(MojLaw.RAW_BASE .. filename, { timeout = FETCH_TIMEOUT })
-        if remote and (not status or status < 400) then
-            body = remote
-        else
-            http_err = err or string.format("法規命令索引回應錯誤（HTTP %s）", tostring(status))
-        end
-    end
-    if not body then
-        return nil, http_err or "無法載入法規命令分類索引"
-    end
-    local list, perr = parseRecordList(body)
-    if not list then
-        return nil, perr
-    end
-    order_cache:set(filename, list)
-    return list, nil
+    return IndexStore.loadVersionedJson({
+        mem_cache = order_cache,
+        mem_key = filename,
+        cache_rel = "moj_law/" .. filename,
+        builtin_path = localBaseDir() .. "/" .. filename,
+        url = MojLaw.RAW_BASE .. filename,
+        timeout = FETCH_TIMEOUT,
+        error_prefix = "法規命令索引回應錯誤",
+        parse = parseRecordList,
+    })
 end
 
 local function recordToBook(rec, is_order)
@@ -938,7 +913,7 @@ function MojLaw.renderLawHtml(book, body_html, extracted)
     end
     table.insert(cover_meta, "政府資料開放授權條款 OGDL-TW-1.0")
 
-    local html, err = DataGov.renderArticleHtml({
+    local html, err = HtmlBook.renderArticleHtml({
         title = book.display_title or book.title or "中華民國現行法規",
         authors = "法務部全國法規資料庫",
         article_source_title = "中華民國現行法規",
