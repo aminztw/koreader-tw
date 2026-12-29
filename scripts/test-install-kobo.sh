@@ -31,6 +31,25 @@ printf 'doc\n' >"${NM_SRC}/mnt/onboard/.adds/nm/doc"
 GOOD_NM="${TMP_DIR}/KoboRoot.tgz"
 tar -C "${NM_SRC}" -czf "${GOOD_NM}" usr mnt
 
+compute_sha256() {
+    if command -v sha256sum >/dev/null 2>&1; then
+        sha256sum "$1" | awk '{print tolower($1)}'
+    else
+        shasum -a 256 "$1" | awk '{print tolower($1)}'
+    fi
+}
+
+GOOD_ARCHIVE_SHA="$(compute_sha256 "${GOOD_ARCHIVE}")"
+GOOD_NM_SHA="$(compute_sha256 "${GOOD_NM}")"
+
+MOCK_API_JSON="${TMP_DIR}/release-api.json"
+cat <<EOF >"${MOCK_API_JSON}"
+{"assets":[
+  {"name":"koreader-kobo-latest-stable.targz","digest":"sha256:${GOOD_ARCHIVE_SHA}"},
+  {"name":"koreader-kobov5-latest-nightly.targz","digest":"sha256:${GOOD_ARCHIVE_SHA}"}
+]}
+EOF
+
 BAD_ARCHIVE="${TMP_DIR}/corrupt.tgz"
 printf 'not-a-gzip-archive\n' >"${BAD_ARCHIVE}"
 
@@ -49,7 +68,7 @@ while [ "$#" -gt 0 ]; do
             out="$2"
             shift 2
             ;;
-        --retry | --connect-timeout)
+        --retry | --connect-timeout | -H)
             shift 2
             ;;
         -*)
@@ -63,6 +82,9 @@ while [ "$#" -gt 0 ]; do
 done
 printf '%s\n' "${url}" >>"${MOCK_CURL_LOG}"
 case "${url}" in
+    *api.github.com*)
+        cp "${MOCK_API_JSON}" "${out}"
+        ;;
     *corrupt*)
         cp "${MOCK_BAD_ARCHIVE}" "${out}"
         ;;
@@ -81,6 +103,8 @@ export MOCK_CURL_LOG="${URL_LOG}"
 export MOCK_GOOD_ARCHIVE="${GOOD_ARCHIVE}"
 export MOCK_GOOD_NM="${GOOD_NM}"
 export MOCK_BAD_ARCHIVE="${BAD_ARCHIVE}"
+export MOCK_API_JSON="${MOCK_API_JSON}"
+export KOREADER_TW_NM_SHA256="${GOOD_NM_SHA}"
 
 EXPECTED_EXCLUDE='ExcludeSyncFolders=(\\.(?!kobo|adobe).+|([^.][^/]*/)+\\..+)'
 
@@ -115,7 +139,7 @@ grep -Fx 'new-kobo-version' "${KOBO_4X}/.adds/koreader/git-rev" >/dev/null
 grep -Fx "${EXPECTED_EXCLUDE}" "${KOBO_4X}/.kobo/Kobo/Kobo eReader.conf" >/dev/null
 grep -Fx 'DarkMode=false' "${KOBO_4X}/.kobo/Kobo/Kobo eReader.conf" >/dev/null
 grep -Fx 'https://github.com/aminztw/koreader-tw/releases/latest/download/koreader-kobo-latest-stable.targz' "${URL_LOG}" >/dev/null
-grep -Fx 'https://github.com/pgaskin/NickelMenu/releases/latest/download/KoboRoot.tgz' "${URL_LOG}" >/dev/null
+grep -Fx 'https://github.com/pgaskin/NickelMenu/releases/download/v0.6.0/KoboRoot.tgz' "${URL_LOG}" >/dev/null
 test ! -e "${KOBO_4X}/.adds/nm/._uninstall"
 test ! -e "${KOBO_4X}/.kobo/._KoboRoot.tgz"
 
@@ -134,7 +158,7 @@ sh "${SCRIPT}" --mount "${KOBO_6X}" --nightly --no-reboot-patch >/dev/null
 test -f "${KOBO_6X}/.kobo/Kobo.tgz"
 test ! -e "${KOBO_6X}/.adds/koreader/patches/9-exit-to-reboot.lua"
 grep -Fx 'https://github.com/aminztw/koreader-tw/releases/download/nightly/koreader-kobov5-latest-nightly.targz' "${URL_LOG}" >/dev/null
-grep -Fx 'https://github.com/nicoverbruggen/NickelMenu/releases/latest/download/Kobo.tgz' "${URL_LOG}" >/dev/null
+grep -Fx 'https://github.com/nicoverbruggen/NickelMenu/releases/download/fork-v1.5/Kobo.tgz' "${URL_LOG}" >/dev/null
 
 # 3. --repair-only skips KOReader download, migrates misplaced .adds/config, removes nm/uninstall.
 : >"${URL_LOG}"
@@ -207,5 +231,27 @@ if KOREADER_TW_NM_URL="https://example.invalid/corrupt-nm.tgz" \
 fi
 
 test ! -e "${KOBO_BAD_NM}/.kobo/KoboRoot.tgz"
+
+# 8. SHA-256 mismatch aborts before touching existing files or placing KoboRoot.tgz.
+if KOREADER_TW_ARCHIVE_SHA256="0000000000000000000000000000000000000000000000000000000000000000" \
+    sh "${SCRIPT}" --mount "${KOBO_BAD_KO}" >/dev/null 2>&1; then
+    echo "Expected KOReader SHA-256 mismatch to fail" >&2
+    exit 1
+fi
+grep -Fx 'existing-good' "${KOBO_BAD_KO}/.adds/koreader/git-rev" >/dev/null
+
+if KOREADER_TW_NM_SHA256="0000000000000000000000000000000000000000000000000000000000000000" \
+    sh "${SCRIPT}" --mount "${KOBO_BAD_NM}" --repair-only >/dev/null 2>&1; then
+    echo "Expected NickelMenu SHA-256 mismatch to fail" >&2
+    exit 1
+fi
+test ! -e "${KOBO_BAD_NM}/.kobo/KoboRoot.tgz"
+
+# 9. Non-HTTPS URL is rejected.
+if KOREADER_TW_ARCHIVE_URL="http://example.invalid/insecure.targz" \
+    sh "${SCRIPT}" --mount "${KOBO_BAD_KO}" >/dev/null 2>&1; then
+    echo "Expected non-HTTPS URL to fail" >&2
+    exit 1
+fi
 
 echo "install-kobo.sh tests passed."

@@ -109,6 +109,78 @@ is_staged_self() {
     [ "${script_dir}" = "${DOCUMENTS_DIR}" ]
 }
 
+require_https_url() {
+    case "$1" in
+        https://*) ;;
+        *)
+            echo "Error: Refusing non-HTTPS download URL: $1" >&2
+            exit 1
+            ;;
+    esac
+}
+
+compute_sha256() {
+    if command -v sha256sum >/dev/null 2>&1; then
+        sha256sum "$1" | awk '{print tolower($1)}'
+    elif command -v shasum >/dev/null 2>&1; then
+        shasum -a 256 "$1" | awk '{print tolower($1)}'
+    elif command -v openssl >/dev/null 2>&1; then
+        openssl dgst -sha256 "$1" | awk '{print tolower($NF)}'
+    else
+        echo "Error: No SHA-256 tool found (expected sha256sum, shasum, or openssl)." >&2
+        exit 1
+    fi
+}
+
+fetch_release_sha256() {
+    api_url="$1"
+    asset_name="$2"
+    api_json="${INSTALL_ROOT}/.koreader-tw-api.tmp.$$.json"
+    curl -fsSL --retry 3 --connect-timeout 20 -H "Accept: application/vnd.github+json" "${api_url}" -o "${api_json}"
+    digest="$(tr -d '\r\n' <"${api_json}" | awk -v asset="${asset_name}" '
+    {
+        gsub(/[[:space:]]+/, "")
+        gsub(/\},\{/, "}\n{")
+        n = split($0, parts, "\n")
+        for (i = 1; i <= n; i++) {
+            if (index(parts[i], "\"name\":\"" asset "\"") > 0 &&
+                match(parts[i], /"digest":"sha256:[0-9a-fA-F]+"/)) {
+                s = substr(parts[i], RSTART, RLENGTH)
+                sub(/^"digest":"sha256:/, "", s)
+                sub(/"$/, "", s)
+                print tolower(s)
+                exit
+            }
+        }
+    }')"
+    rm -f "${api_json}"
+    printf '%s\n' "${digest}"
+}
+
+verify_sha256() {
+    file_path="$1"
+    expected="$2"
+    label="$3"
+    expected_lower="$(printf '%s' "${expected}" | tr '[:upper:]' '[:lower:]')"
+    case "${expected_lower}" in
+        '' | *[!0-9a-f]*)
+            echo "Error: Invalid expected SHA-256 digest for ${label}." >&2
+            exit 1
+            ;;
+    esac
+    if [ "${#expected_lower}" -ne 64 ]; then
+        echo "Error: Invalid expected SHA-256 length for ${label}." >&2
+        exit 1
+    fi
+    actual="$(compute_sha256 "${file_path}")"
+    if [ "${actual}" != "${expected_lower}" ]; then
+        echo "Error: SHA-256 mismatch for ${label}." >&2
+        echo "  Expected: ${expected_lower}" >&2
+        echo "  Actual:   ${actual}" >&2
+        exit 1
+    fi
+}
+
 stage_scriptlet() {
     mkdir -p "${DOCUMENTS_DIR}"
     staged_tmp="${STAGED_SCRIPTLET}.tmp.$$"
@@ -119,7 +191,19 @@ stage_scriptlet() {
         fi
         cp "$0" "${staged_tmp}"
     else
-        if ! curl -fsSL --retry 3 --connect-timeout 20 "${INSTALLER_URL}" -o "${staged_tmp}"; then
+        require_https_url "${INSTALLER_URL}"
+        if curl -fsSL --retry 3 --connect-timeout 20 "${INSTALLER_URL}" -o "${staged_tmp}"; then
+            if [ -z "${KOREADER_TW_INSTALLER_URL:-}" ]; then
+                script_sha="$(fetch_release_sha256 "https://api.github.com/repos/${REPOSITORY}/releases/latest" "install-kindle.sh")"
+                if [ -z "${script_sha}" ]; then
+                    rm -f "${staged_tmp}"
+                    echo "Error: Could not obtain SHA-256 digest for install-kindle.sh." >&2
+                    exit 1
+                fi
+                verify_sha256 "${staged_tmp}" "${script_sha}" "install-kindle.sh"
+            fi
+        else
+            require_https_url "${INSTALLER_FALLBACK_URL}"
             curl -fsSL --retry 3 --connect-timeout 20 "${INSTALLER_FALLBACK_URL}" -o "${staged_tmp}"
         fi
     fi
@@ -149,26 +233,50 @@ if is_koreader_running; then
     exit 0
 fi
 
+if [ "${CHANNEL}" = "nightly" ]; then
+    ARCHIVE_ASSET="koreader-${TARGET}-latest-nightly.targz"
+    RELEASE_API_URL="https://api.github.com/repos/${REPOSITORY}/releases/tags/nightly"
+    DEFAULT_URL="https://github.com/${REPOSITORY}/releases/download/nightly/${ARCHIVE_ASSET}"
+else
+    ARCHIVE_ASSET="koreader-${TARGET}-latest-stable.targz"
+    RELEASE_API_URL="https://api.github.com/repos/${REPOSITORY}/releases/latest"
+    DEFAULT_URL="https://github.com/${REPOSITORY}/releases/latest/download/${ARCHIVE_ASSET}"
+fi
+
 if [ -n "${KOREADER_TW_ARCHIVE_URL:-}" ]; then
     URL="${KOREADER_TW_ARCHIVE_URL}"
-elif [ "${CHANNEL}" = "nightly" ]; then
-    URL="https://github.com/${REPOSITORY}/releases/download/nightly/koreader-${TARGET}-latest-nightly.targz"
+    ARCHIVE_SHA256="${KOREADER_TW_ARCHIVE_SHA256:-}"
 else
-    URL="https://github.com/${REPOSITORY}/releases/latest/download/koreader-${TARGET}-latest-stable.targz"
+    URL="${DEFAULT_URL}"
+    ARCHIVE_SHA256="${KOREADER_TW_ARCHIVE_SHA256:-auto}"
 fi
+
+require_https_url "${URL}"
 
 mkdir -p "${INSTALL_ROOT}" "${DOCUMENTS_DIR}"
 TMP_ARCHIVE="${INSTALL_ROOT}/.koreader-tw-install.tmp.$$.targz"
 
 cleanup() {
-    rm -f "${TMP_ARCHIVE}"
+    rm -f "${TMP_ARCHIVE}" "${INSTALL_ROOT}/.koreader-tw-api.tmp.$$.json"
 }
 trap cleanup EXIT INT TERM
 
 echo "Downloading KOReaderTW (${CHANNEL}, ${TARGET})..."
 curl -fsSL --retry 3 --connect-timeout 20 "${URL}" -o "${TMP_ARCHIVE}"
 
+if [ "${ARCHIVE_SHA256}" = "auto" ]; then
+    echo "Fetching SHA-256 digest for ${ARCHIVE_ASSET}..."
+    ARCHIVE_SHA256="$(fetch_release_sha256 "${RELEASE_API_URL}" "${ARCHIVE_ASSET}")"
+    if [ -z "${ARCHIVE_SHA256}" ]; then
+        echo "Error: Could not obtain SHA-256 digest for ${ARCHIVE_ASSET} from GitHub Releases API." >&2
+        exit 1
+    fi
+fi
+
 echo "Verifying package integrity..."
+if [ -n "${ARCHIVE_SHA256}" ]; then
+    verify_sha256 "${TMP_ARCHIVE}" "${ARCHIVE_SHA256}" "KOReaderTW archive"
+fi
 tar -tzf "${TMP_ARCHIVE}" >/dev/null
 
 echo "Extracting to ${INSTALL_ROOT}..."

@@ -14,7 +14,9 @@ param(
     [string]$Target = "",
     [string]$Repository = "aminztw/koreader-tw",
     [string]$ArchiveUrl = "",
-    [string]$NickelMenuUrl = ""
+    [string]$ArchiveSha256 = "",
+    [string]$NickelMenuUrl = "",
+    [string]$NickelMenuSha256 = ""
 )
 
 $ErrorActionPreference = "Stop"
@@ -98,22 +100,77 @@ if ([string]::IsNullOrWhiteSpace($Target)) {
 
 if ($Target -eq "kobov5") {
     $nmFilename = "Kobo.tgz"
-    $defaultNmUrl = "https://github.com/nicoverbruggen/NickelMenu/releases/latest/download/Kobo.tgz"
+    $defaultNmUrl = "https://github.com/nicoverbruggen/NickelMenu/releases/download/fork-v1.5/Kobo.tgz"
+    $defaultNmSha256 = "a0fb20abadcda1bed4b29d1bd351f5f08e64b249d1ad30393f955923079900b"
 } else {
     $nmFilename = "KoboRoot.tgz"
-    $defaultNmUrl = "https://github.com/pgaskin/NickelMenu/releases/latest/download/KoboRoot.tgz"
+    $defaultNmUrl = "https://github.com/pgaskin/NickelMenu/releases/download/v0.6.0/KoboRoot.tgz"
+    $defaultNmSha256 = "322ff9aa863860e8f5f7e0b55cae561c54bf95983b9bce1d19819d1225d064af"
+}
+
+if ($Channel -eq "nightly") {
+    $archiveAsset = "koreader-$Target-latest-nightly.zip"
+    $releaseApiUrl = "https://api.github.com/repos/$Repository/releases/tags/nightly"
+    $defaultArchiveUrl = "https://github.com/$Repository/releases/download/nightly/$archiveAsset"
+} else {
+    $archiveAsset = "koreader-$Target-latest-stable.zip"
+    $releaseApiUrl = "https://api.github.com/repos/$Repository/releases/latest"
+    $defaultArchiveUrl = "https://github.com/$Repository/releases/latest/download/$archiveAsset"
 }
 
 if ([string]::IsNullOrWhiteSpace($ArchiveUrl)) {
-    if ($Channel -eq "nightly") {
-        $ArchiveUrl = "https://github.com/$Repository/releases/download/nightly/koreader-$Target-latest-nightly.zip"
-    } else {
-        $ArchiveUrl = "https://github.com/$Repository/releases/latest/download/koreader-$Target-latest-stable.zip"
+    $ArchiveUrl = $defaultArchiveUrl
+    if ([string]::IsNullOrWhiteSpace($ArchiveSha256)) {
+        $ArchiveSha256 = "auto"
     }
 }
 
 if ([string]::IsNullOrWhiteSpace($NickelMenuUrl)) {
     $NickelMenuUrl = $defaultNmUrl
+    if ([string]::IsNullOrWhiteSpace($NickelMenuSha256)) {
+        $NickelMenuSha256 = $defaultNmSha256
+    }
+}
+
+function Assert-HttpsUrl {
+    param([Parameter(Mandatory = $true)][string]$Url)
+    if ($Url -notmatch '^https://') {
+        throw "Refusing non-HTTPS download URL: $Url"
+    }
+}
+
+function Get-ReleaseAssetSha256 {
+    param(
+        [Parameter(Mandatory = $true)][string]$ApiUrl,
+        [Parameter(Mandatory = $true)][string]$AssetName
+    )
+    $headers = @{ Accept = "application/vnd.github+json" }
+    $release = Invoke-RestMethod -Uri $ApiUrl -Headers $headers -UseBasicParsing
+    $asset = $release.assets | Where-Object { $_.name -eq $AssetName } | Select-Object -First 1
+    if (-not $asset -or [string]::IsNullOrWhiteSpace($asset.digest)) {
+        throw "Could not obtain SHA-256 digest for $AssetName from GitHub Releases API."
+    }
+    $hex = ($asset.digest -replace '^sha256:', '').ToLowerInvariant()
+    if ($hex -notmatch '^[0-9a-f]{64}$') {
+        throw "Invalid SHA-256 digest returned for ${AssetName}: $($asset.digest)"
+    }
+    return $hex
+}
+
+function Assert-FileSha256 {
+    param(
+        [Parameter(Mandatory = $true)][string]$FilePath,
+        [Parameter(Mandatory = $true)][string]$ExpectedSha256,
+        [Parameter(Mandatory = $true)][string]$Label
+    )
+    $expected = $ExpectedSha256.Trim().ToLowerInvariant()
+    if ($expected -notmatch '^[0-9a-f]{64}$') {
+        throw "Invalid expected SHA-256 digest for $Label."
+    }
+    $actual = (Get-FileHash -LiteralPath $FilePath -Algorithm SHA256).Hash.ToLowerInvariant()
+    if ($actual -ne $expected) {
+        throw "SHA-256 mismatch for $Label. Expected: $expected, Actual: $actual"
+    }
 }
 
 $tmpDir = Join-Path ([System.IO.Path]::GetTempPath()) ("koreader-kobo-" + [guid]::NewGuid().ToString("N"))
@@ -124,11 +181,20 @@ try {
     $nmDir = Join-Path $addsDir "nm"
 
     if (-not $RepairOnly) {
+        Assert-HttpsUrl -Url $ArchiveUrl
         $tmpArchive = Join-Path $tmpDir "koreader.zip"
         Write-Host "Downloading KOReaderTW ($Channel, $Target)..."
         Invoke-WebRequest -Uri $ArchiveUrl -OutFile $tmpArchive -UseBasicParsing
 
+        if ($ArchiveSha256 -eq "auto") {
+            Write-Host "Fetching SHA-256 digest for $archiveAsset..."
+            $ArchiveSha256 = Get-ReleaseAssetSha256 -ApiUrl $releaseApiUrl -AssetName $archiveAsset
+        }
+
         Write-Host "Verifying KOReaderTW archive..."
+        if (-not [string]::IsNullOrWhiteSpace($ArchiveSha256)) {
+            Assert-FileSha256 -FilePath $tmpArchive -ExpectedSha256 $ArchiveSha256 -Label "KOReaderTW archive"
+        }
         Add-Type -AssemblyName System.IO.Compression.FileSystem
         $zip = [System.IO.Compression.ZipFile]::OpenRead($tmpArchive)
         try {
@@ -146,11 +212,15 @@ try {
         Expand-Archive -LiteralPath $tmpArchive -DestinationPath $addsDir -Force
     }
 
+    Assert-HttpsUrl -Url $NickelMenuUrl
     $tmpNm = Join-Path $tmpDir $nmFilename
     Write-Host "Downloading NickelMenu ($nmFilename)..."
     Invoke-WebRequest -Uri $NickelMenuUrl -OutFile $tmpNm -UseBasicParsing
 
     Write-Host "Verifying NickelMenu archive..."
+    if (-not [string]::IsNullOrWhiteSpace($NickelMenuSha256)) {
+        Assert-FileSha256 -FilePath $tmpNm -ExpectedSha256 $NickelMenuSha256 -Label "NickelMenu ($nmFilename)"
+    }
     $nmBytes = [System.IO.File]::ReadAllBytes($tmpNm)
     if ($nmBytes.Length -lt 10 -or $nmBytes[0] -ne 0x1F -or $nmBytes[1] -ne 0x8B) {
         throw "Downloaded NickelMenu file is not a valid gzip archive."

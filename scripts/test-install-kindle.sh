@@ -24,6 +24,26 @@ chmod 755 "${PKG_SRC}/koreader/koreader.sh" "${PKG_SRC}/documents/KOReader-TW.sh
 GOOD_ARCHIVE="${TMP_DIR}/koreader-kindlehf-latest-stable.targz"
 tar -C "${PKG_SRC}" -czf "${GOOD_ARCHIVE}" koreader extensions documents
 
+compute_sha256() {
+    if command -v sha256sum >/dev/null 2>&1; then
+        sha256sum "$1" | awk '{print tolower($1)}'
+    else
+        shasum -a 256 "$1" | awk '{print tolower($1)}'
+    fi
+}
+
+GOOD_ARCHIVE_SHA="$(compute_sha256 "${GOOD_ARCHIVE}")"
+SCRIPT_SHA="$(compute_sha256 "${PWD}/${SCRIPT}")"
+
+MOCK_API_JSON="${TMP_DIR}/release-api.json"
+cat <<EOF >"${MOCK_API_JSON}"
+{"assets":[
+  {"name":"koreader-kindlehf-latest-stable.targz","digest":"sha256:${GOOD_ARCHIVE_SHA}"},
+  {"name":"koreader-kindlepw2-latest-nightly.targz","digest":"sha256:${GOOD_ARCHIVE_SHA}"},
+  {"name":"install-kindle.sh","digest":"sha256:${SCRIPT_SHA}"}
+]}
+EOF
+
 BAD_ARCHIVE="${TMP_DIR}/corrupt.targz"
 printf 'not-a-gzip-archive\n' >"${BAD_ARCHIVE}"
 
@@ -42,7 +62,7 @@ while [ "$#" -gt 0 ]; do
             out="$2"
             shift 2
             ;;
-        --retry | --connect-timeout)
+        --retry | --connect-timeout | -H)
             shift 2
             ;;
         -*)
@@ -56,6 +76,9 @@ while [ "$#" -gt 0 ]; do
 done
 printf '%s\n' "${url}" >>"${MOCK_CURL_LOG}"
 case "${url}" in
+    *api.github.com*)
+        cp "${MOCK_API_JSON}" "${out}"
+        ;;
     *install-kindle.sh*)
         cp "${MOCK_SCRIPT_FIXTURE}" "${out}"
         ;;
@@ -73,6 +96,7 @@ export PATH="${MOCK_BIN}:${PATH}"
 export MOCK_CURL_LOG="${URL_LOG}"
 export MOCK_GOOD_ARCHIVE="${GOOD_ARCHIVE}"
 export MOCK_BAD_ARCHIVE="${BAD_ARCHIVE}"
+export MOCK_API_JSON="${MOCK_API_JSON}"
 export MOCK_SCRIPT_FIXTURE="${PWD}/${SCRIPT}"
 
 # 1. Fresh install on KindleHF preserves user settings and installs launcher.
@@ -142,6 +166,27 @@ fi
 grep -Fx 'existing-good' "${ROOT_BAD}/koreader/git-rev" >/dev/null
 if ls "${ROOT_BAD}"/.koreader-tw-install.tmp.* >/dev/null 2>&1; then
     echo "Expected temp archive cleanup after failure" >&2
+    exit 1
+fi
+
+# 6. SHA-256 mismatch aborts before extraction.
+if KOREADER_TW_INSTALL_ROOT="${ROOT_BAD}" \
+    KOREADER_TW_ARMHF_LOADER="${ARMHF_MARK}" \
+    KOREADER_TW_IS_RUNNING="0" \
+    KOREADER_TW_ARCHIVE_SHA256="0000000000000000000000000000000000000000000000000000000000000000" \
+    sh "${SCRIPT}" >/dev/null 2>&1; then
+    echo "Expected SHA-256 mismatch to fail" >&2
+    exit 1
+fi
+grep -Fx 'existing-good' "${ROOT_BAD}/koreader/git-rev" >/dev/null
+
+# 7. Non-HTTPS URL is rejected.
+if KOREADER_TW_INSTALL_ROOT="${ROOT_BAD}" \
+    KOREADER_TW_ARMHF_LOADER="${ARMHF_MARK}" \
+    KOREADER_TW_IS_RUNNING="0" \
+    KOREADER_TW_ARCHIVE_URL="http://example.invalid/insecure.targz" \
+    sh "${SCRIPT}" >/dev/null 2>&1; then
+    echo "Expected non-HTTPS URL to fail" >&2
     exit 1
 fi
 
