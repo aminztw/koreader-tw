@@ -1486,19 +1486,6 @@ function DataGov.parseDatastoreJson(body, preset)
     return books, nil
 end
 
-local function escapeHtml(text)
-    if type(text) ~= "string" then
-        return ""
-    end
-    return (
-        text
-            :gsub("&", "&amp;")
-            :gsub("<", "&lt;")
-            :gsub(">", "&gt;")
-            :gsub('"', "&quot;")
-    )
-end
-
 local function cleanArticleText(raw)
     if type(raw) ~= "string" or raw == "" then
         return ""

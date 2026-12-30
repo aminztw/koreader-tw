@@ -533,6 +533,11 @@ local function filterCoreBySubcategory(items, sub_id)
     return filtered
 end
 
+local function hasLocalFile(filename)
+    return IndexStore.readCachedText("moj_law/" .. filename) ~= nil
+        or IndexStore.readFile(localBaseDir() .. "/" .. filename) ~= nil
+end
+
 function MojLaw:needsOnline(url)
     if not url or url == "" then
         return false
@@ -541,10 +546,10 @@ function MojLaw:needsOnline(url)
         return false
     end
     if url == "moj:orders" then
-        return manifest_cache == nil and readLocalFile("manifest.json") == nil
+        return manifest_cache == nil and not hasLocalFile("manifest.json")
     end
     local fname = url:match("^moj:order:(orders_[%w_]+%.json)$")
-    if fname and (order_cache:get(fname) or readLocalFile(fname) ~= nil) then
+    if fname and (order_cache:get(fname) or hasLocalFile(fname)) then
         return false
     end
     return true
