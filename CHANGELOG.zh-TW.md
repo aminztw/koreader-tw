@@ -2,6 +2,15 @@
 
 繁體中文版依版號由新到舊排列。日期以台灣時間為準，正式版採用 GitHub 發布日期，僅有 Git 標籤的版本採用標籤日期。[下載最新正式版](https://github.com/aminztw/koreader-tw/releases/latest)。
 
+## 尚未發佈（開發測試版）
+
+- 修復 `crengine` CJK 多字 OpenType 簡轉繁連寫群組切分問題（`base` 升級至 `02697002`／`crengine` `f5ff812f`）：修正 `BailuKai-TW`、`FanWunMing-TW`、`FanWunHak-TW`、`888LXGW` 等多字詞轉換字型在直排與橫排下的字元重疊與間距異常。
+- 同步內建外掛 `pocketdictionary.koplugin` 至 `v1.5.4`（同步自 [aminztw/pocketdictionary.koplugin](https://github.com/aminztw/pocketdictionary.koplugin)）：修復 Android 裝置透過 `sdcv` 橋接只查詢首個候選詞的問題（改為優先透過 `rawSdcv` 一次查詢繁簡轉換、異體字、兒化音與英文詞形還原等所有候選詞），設定頁與使用指南改為分頁避免底部裁切，並修復設定頁更新器子程序呼叫。
+- 同步內建外掛 `tcfontman.koplugin` 至 `v1.2.5`（同步自 [aminztw/tcfontman.koplugin](https://github.com/aminztw/tcfontman.koplugin)）：新增**源流明體（`GenRyuMin 2 TW`）**與國發會 **CNS 11643 全字庫正宋體／正楷體**（含可選 **Ext-B** 古籍罕字 `fallback_font` 補字包），改版為全螢幕卡片化設定頁，並更新簡轉繁多字連寫（`-TW`）與穩定通用版（`-T`）相容提示。
+- 同步內建外掛 `kaijuan.koplugin` 至 `v1.6.4`（同步自 [aminztw/kaijuan.koplugin](https://github.com/aminztw/kaijuan.koplugin)）：新增中研院**開放博物館**、考選部歷屆試題近五年免打字年度快篩與考名精簡、逛書架「**☆ 常逛**」捷徑與「**↺ 上次瀏覽**」、精簡書架頂欄與一鍵回首頁／書源頂層、7 天本地索引更新提示，以及設定頁分頁防底部裁切。
+- 強化安裝與自動化安全性：為 Kindle、Kobo 與 KPM 安裝腳本補齊 HTTPS 強制檢查、SHA-256 校驗與 NickelMenu 版本釘選，並將發佈與同步 GitHub Actions 釘選至不可變 commit SHA。
+- 全面翻新文件與展示：改寫主頁 `README.md`、拆分獨立安裝指南 `doc/INSTALL.md`，並換上 HyRead Gaze Pro XC 彩色電子紙實機截圖與主視覺合圖。
+
 ## v2026.12.29-zh_TW（2026-12-29）
 
 - 同步內建外掛 `kaijuan.koplugin` 至 `v1.4.2`（同步自 [aminztw/kaijuan.koplugin](https://github.com/aminztw/kaijuan.koplugin)）：更名為「開卷文獻庫」，新增**全國法規資料庫**與 **CBETA 中華電子佛典**書源、放寬臺灣政府書庫索引上限至 504 筆並新增探索分類免打字快篩列、動態顯示內建書源數與更新新手指南；同步更新實機截圖、`README.md`、Issue 模板、繁中翻譯、`.luacheckrc` 規則與單元測試。
