@@ -3,6 +3,7 @@ local Settings = require("kaijuan.settings.settings")
 local Sources = require("kaijuan.api.sources")
 local Libraries = require("kaijuan.api.libraries")
 local StringUtil = require("kaijuan.util.stringutil")
+local IndexStore = require("kaijuan.util.index_store")
 local Updater = require("kaijuan.util.updater")
 local GuideView = require("kaijuan.ui.guideview")
 local SearchDialog = require("kaijuan.ui.searchdialog")
@@ -320,11 +321,12 @@ local function buildShelfCard(deps, width, entry, show_parent, on_open)
     return UIKit.createActionCard(deps, {
         width = width,
         pad_v = sc(6),
-        btn_height = sc(40),
-        btn_min_width = sc(104),
-        btn_ratio = 0.26,
-        btn_text = "前往逛逛",
-        btn_primary = true,
+        btn_height = sc(38),
+        btn_min_width = sc(82),
+        btn_ratio = 0.19,
+        btn_text = "進入 ›",
+        btn_primary = false,
+        btn_tone = "chip",
         accent_color = UIKit.getSourceColor(deps, entry.id),
         show_parent = show_parent,
         on_button = on_open,
@@ -334,15 +336,7 @@ local function buildShelfCard(deps, width, entry, show_parent, on_open)
                 align = "left",
                 deps.TextWidget:new {
                     text = info.display_name,
-                    face = deps.getFace(20, true),
-                    bold = true,
-                    fgcolor = deps.Blitbuffer.COLOR_BLACK,
-                    max_width = left_w,
-                },
-                deps.VerticalSpan:new { width = sc(2) },
-                deps.TextWidget:new {
-                    text = info.badge,
-                    face = deps.getFace(16, true),
+                    face = deps.getFace(19, true),
                     bold = true,
                     fgcolor = deps.Blitbuffer.COLOR_BLACK,
                     max_width = left_w,
@@ -483,6 +477,10 @@ local function buildHomeViewClass(deps)
                 if not completed then
                     return
                 end
+                if ok_cnt and ok_cnt > 0 then
+                    Settings:setLastIndexUpdate(os.time())
+                    self:refresh()
+                end
                 local header = (ok_cnt and ok_cnt > 0) and "本地索引更新結果：\n\n" or "更新本地索引失敗：\n\n"
                 deps.UIManager:show(deps.InfoMessage:new {
                     text = header .. tostring(summary or ""),
@@ -596,6 +594,62 @@ local function buildHomeViewClass(deps)
         return UIKit.showAnchoredMenu(deps, { items = items })
     end
 
+    function View:buildIndexUpdateBanner(content_w)
+        if self.index_banner_dismissed then
+            return nil
+        end
+        local nm = deps.NetworkMgr
+        local is_online = nm and type(nm.isOnline) == "function" and nm:isOnline() == true
+        if not is_online then
+            return nil
+        end
+        if not Settings:shouldSuggestIndexUpdate(nil, nil, IndexStore.getNewestBundledTimestamp()) then
+            return nil
+        end
+        local sc = deps.sc
+        local theme = UIKit.getTheme(deps)
+        local dismiss_w = sc(40)
+        local gap = sc(6)
+        local update_btn = UIKit.createButton(deps, {
+            text = "書庫索引已超過 7 天未更新 · 點此同步最新資料",
+            width = math.max(sc(160), content_w - dismiss_w - gap),
+            height = sc(38),
+            text_font_size = 15,
+            min_font_size = 13,
+            bold = false,
+            radius = sc(18),
+            tone = "chip",
+            border_color = theme.border,
+            show_parent = self,
+            callback = function()
+                self:updateLocalIndexes()
+            end,
+        })
+        local close_btn = UIKit.createButton(deps, {
+            text = "×",
+            width = dismiss_w,
+            height = sc(38),
+            text_font_size = 18,
+            min_font_size = 14,
+            bold = false,
+            radius = sc(18),
+            tone = "chip",
+            border_color = theme.border,
+            show_parent = self,
+            callback = function()
+                Settings:snoozeIndexUpdate(os.time())
+                self.index_banner_dismissed = true
+                self:refresh()
+            end,
+        })
+        return deps.HorizontalGroup:new {
+            align = "center",
+            update_btn,
+            deps.HorizontalSpan:new { width = gap },
+            close_btn,
+        }
+    end
+
     function View:buildWelcomeBanner(content_w)
         if Settings:isWelcomeSeen() then
             return nil
@@ -704,35 +758,36 @@ local function buildHomeViewClass(deps)
         table.insert(items, search_card)
         table.insert(items, deps.VerticalSpan:new { width = sc(10) })
 
-        -- 搜尋範圍膠囊按鈕
+        -- 搜尋範圍與最近下載膠囊列
         local theme = UIKit.getTheme(deps)
-        local scope_btn = UIKit.createButton(deps, {
-            text = string.format("搜尋範圍：已啟用 %d / %d 個書源（點此切換）", enabled_count, total_sources),
-            width = math.min(content_w, sc(480)),
-            height = sc(38),
-            text_font_size = 16,
-            min_font_size = 14,
-            bold = false,
-            radius = sc(18),
-            tone = "chip",
-            border_color = theme.border,
-            show_parent = self,
-            callback = function()
-                SettingsDialog.showSourcePicker(function()
-                    self:refresh()
-                end)
-            end,
-        })
-        table.insert(items, scope_btn)
         local recent = Settings:getRecentDownloads()
         if #recent > 0 then
-            table.insert(items, deps.VerticalSpan:new { width = sc(8) })
-            local recent_btn = UIKit.createButton(deps, {
-                text = string.format("最近下載（%d 本）· 點此快速閱讀", #recent),
-                width = math.min(content_w, sc(480)),
+            local gap = sc(8)
+            local row_w = math.min(content_w, sc(480))
+            local half_w = math.floor((row_w - gap) / 2)
+            local scope_btn = UIKit.createButton(deps, {
+                text = string.format("書源範圍 (%d/%d)", enabled_count, total_sources),
+                width = half_w,
                 height = sc(38),
                 text_font_size = 16,
-                min_font_size = 14,
+                min_font_size = 13,
+                bold = false,
+                radius = sc(18),
+                tone = "chip",
+                border_color = theme.border,
+                show_parent = self,
+                callback = function()
+                    SettingsDialog.showSourcePicker(function()
+                        self:refresh()
+                    end)
+                end,
+            })
+            local recent_btn = UIKit.createButton(deps, {
+                text = string.format("最近下載 (%d 本)", #recent),
+                width = row_w - half_w - gap,
+                height = sc(38),
+                text_font_size = 16,
+                min_font_size = 13,
                 bold = false,
                 radius = sc(18),
                 tone = "chip",
@@ -744,7 +799,34 @@ local function buildHomeViewClass(deps)
                     end)
                 end,
             })
-            table.insert(items, recent_btn)
+            table.insert(
+                items,
+                deps.HorizontalGroup:new {
+                    align = "center",
+                    scope_btn,
+                    deps.HorizontalSpan:new { width = gap },
+                    recent_btn,
+                }
+            )
+        else
+            local scope_btn = UIKit.createButton(deps, {
+                text = string.format("搜尋範圍：已啟用 %d / %d 個書源（點此切換）", enabled_count, total_sources),
+                width = math.min(content_w, sc(480)),
+                height = sc(38),
+                text_font_size = 16,
+                min_font_size = 14,
+                bold = false,
+                radius = sc(18),
+                tone = "chip",
+                border_color = theme.border,
+                show_parent = self,
+                callback = function()
+                    SettingsDialog.showSourcePicker(function()
+                        self:refresh()
+                    end)
+                end,
+            })
+            table.insert(items, scope_btn)
         end
         table.insert(items, deps.VerticalSpan:new { width = sc(16) })
 
@@ -856,7 +938,7 @@ local function buildHomeViewClass(deps)
         end
         local sc = deps.sc
         local theme = UIKit.getTheme(deps)
-        local bar_h = sc(40)
+        local bar_h = sc(34)
         local on_changed = function()
             self:refresh()
         end
@@ -872,7 +954,7 @@ local function buildHomeViewClass(deps)
                 text_font_size = 16,
                 min_font_size = 13,
                 bold = false,
-                radius = sc(18),
+                radius = sc(16),
                 tone = "chip",
                 border_color = theme.border,
                 show_parent = self,
@@ -887,7 +969,7 @@ local function buildHomeViewClass(deps)
                 text_font_size = 16,
                 min_font_size = 13,
                 bold = false,
-                radius = sc(18),
+                radius = sc(16),
                 tone = "chip",
                 border_color = theme.border,
                 show_parent = self,
@@ -911,7 +993,7 @@ local function buildHomeViewClass(deps)
                 text_font_size = 16,
                 min_font_size = 13,
                 bold = false,
-                radius = sc(18),
+                radius = sc(16),
                 tone = "chip",
                 border_color = theme.border,
                 show_parent = self,
@@ -929,7 +1011,7 @@ local function buildHomeViewClass(deps)
             text_font_size = 16,
             min_font_size = 13,
             bold = false,
-            radius = sc(18),
+            radius = sc(16),
             tone = "chip",
             border_color = theme.border,
             show_parent = self,
@@ -944,7 +1026,7 @@ local function buildHomeViewClass(deps)
         local card_gap = sc(6)
         local noop = function() end
         local shortcut_bar = self:buildBrowseShortcutsBar(content_w)
-        local shortcut_h = shortcut_bar and (shortcut_bar:getSize().h + sc(8)) or 0
+        local shortcut_h = shortcut_bar and (shortcut_bar:getSize().h + sc(6)) or 0
         local adj_full_h = math.max(sc(140), full_body_h - shortcut_h)
         local adj_paged_h = math.max(sc(140), paged_body_h - shortcut_h)
 
@@ -969,7 +1051,7 @@ local function buildHomeViewClass(deps)
         local col = deps.VerticalGroup:new { align = "center" }
         if shortcut_bar then
             table.insert(col, shortcut_bar)
-            table.insert(col, deps.VerticalSpan:new { width = sc(8) })
+            table.insert(col, deps.VerticalSpan:new { width = sc(6) })
         end
         for idx, entry in ipairs(paged.items) do
             local chosen = entry
@@ -1003,6 +1085,10 @@ local function buildHomeViewClass(deps)
                 end,
                 on_next = function()
                     self:onNextPage()
+                end,
+                on_jump_page = function(target)
+                    self.page = target
+                    self:refresh()
                 end,
             })
         end
@@ -1122,6 +1208,10 @@ local function buildHomeViewClass(deps)
                 on_next = function()
                     self:onNextPage()
                 end,
+                on_jump_page = function(target)
+                    self.page = target
+                    self:refresh()
+                end,
             })
         end
 
@@ -1185,7 +1275,9 @@ local function buildHomeViewClass(deps)
         local footer_h = UIKit.measureFooterHeight(deps, content_w)
         local welcome_bar = self:buildWelcomeBanner(content_w)
         local welcome_h = welcome_bar and (welcome_bar:getSize().h + sc(10)) or 0
-        local top_used_h = header_block:getSize().h + sc(8) + tab_bar:getSize().h + sc(10) + welcome_h
+        local index_bar = (not welcome_bar) and self:buildIndexUpdateBanner(content_w) or nil
+        local index_h = index_bar and (index_bar:getSize().h + sc(10)) or 0
+        local top_used_h = header_block:getSize().h + sc(8) + tab_bar:getSize().h + sc(10) + welcome_h + index_h
         local full_body_h = math.max(sc(180), sh - top_used_h - sc(12))
         local body_h = math.max(sc(180), sh - top_used_h - footer_h - sc(10))
 
@@ -1207,6 +1299,9 @@ local function buildHomeViewClass(deps)
         }
         if welcome_bar then
             table.insert(main_items, welcome_bar)
+            table.insert(main_items, deps.VerticalSpan:new { width = sc(10) })
+        elseif index_bar then
+            table.insert(main_items, index_bar)
             table.insert(main_items, deps.VerticalSpan:new { width = sc(10) })
         end
         table.insert(main_items, body_widget)

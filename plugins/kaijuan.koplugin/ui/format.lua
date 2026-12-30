@@ -70,7 +70,7 @@ Format.SOURCE_INFO = {
         display_name = "開放博物館",
         short_name = "開放博物館",
         badge = "中研院數位文化中心 · 開放授權特展",
-        summary = "歷史考古、藝術文化、自然科學與攝影生活線上展示",
+        summary = "中研院開放特展：歷史考古、藝術文化與自然科學",
         download_tip = "資料來源：開放博物館（openmuseum.tw）。僅收錄符合開放授權門檻之主題展示，"
             .. "單件受授權限制展品已自動略過；含 NC 條款者僅供個人非商業閱讀。",
     },

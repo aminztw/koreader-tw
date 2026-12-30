@@ -198,6 +198,7 @@ local function buildBookDetailViewClass(deps)
             content_w = content_w,
             title = "書籍詳情",
             center_title = true,
+            accent_color = UIKit.getSourceColor(deps, book.source),
             show_parent = self,
             left_button = {
                 text = "← 返回",
@@ -217,44 +218,77 @@ local function buildBookDetailViewClass(deps)
             },
         })
 
-        -- 書籍重點摘要卡（加粗黑框突顯主視覺）
+        -- 書籍重點摘要卡（頂部狀態膠囊＋彩機左側書源色條）
+        local theme = UIKit.getTheme(deps)
+        local source_color = UIKit.getSourceColor(deps, book.source)
+        local use_ribbon = theme.is_color and (source_color and true or false)
         local card_pad = sc(14)
-        local card_inner_w = content_w - (card_pad * 2) - sc(4)
+        local ribbon_w = use_ribbon and sc(6) or 0
+        local ribbon_gap = use_ribbon and sc(10) or 0
+        local card_inner_w = content_w - (card_pad * 2) - sc(4) - ribbon_w - ribbon_gap
+
+        local badge_items = {
+            align = "center",
+            UIKit.createStatusBadge(deps, source_info.short_name or source_info.display_name, "primary"),
+        }
+        if StringUtil.assertValidString(book.file_type) then
+            table.insert(badge_items, deps.HorizontalSpan:new { width = sc(6) })
+            table.insert(badge_items, UIKit.createStatusBadge(deps, book.file_type:upper(), "gold"))
+        end
+        if self.saved_path then
+            table.insert(badge_items, deps.HorizontalSpan:new { width = sc(6) })
+            table.insert(badge_items, UIKit.createStatusBadge(deps, "✓ 已下載", "success"))
+        end
+
         local meta_line = StringUtil.joinDetails(source_info.display_name, UIKit.formatBookMeta(book))
+        local card_text_col = deps.VerticalGroup:new {
+            align = "left",
+            deps.HorizontalGroup:new(badge_items),
+            deps.VerticalSpan:new { width = sc(8) },
+            deps.TextBoxWidget:new {
+                text = book.display_title or book.title or "未命名書籍",
+                face = deps.getFace(23, true),
+                bold = true,
+                fgcolor = deps.Blitbuffer.COLOR_BLACK,
+                width = card_inner_w,
+                alignment = "left",
+            },
+            deps.VerticalSpan:new { width = sc(8) },
+            deps.TextBoxWidget:new {
+                text = "作者：" .. (StringUtil.assertValidString(book.authors) and book.authors or "未知作者"),
+                face = deps.getFace(19, false),
+                fgcolor = deps.Blitbuffer.COLOR_BLACK,
+                width = card_inner_w,
+                alignment = "left",
+            },
+            deps.VerticalSpan:new { width = sc(6) },
+            deps.TextBoxWidget:new {
+                text = meta_line,
+                face = deps.getFace(17, false),
+                fgcolor = deps.Blitbuffer.COLOR_BLACK,
+                width = card_inner_w,
+                alignment = "left",
+            },
+        }
+        local card_body = card_text_col
+        if use_ribbon then
+            local csz = card_text_col:getSize()
+            local ribbon_h = math.max((csz and tonumber(csz.h)) or sc(60), sc(60))
+            card_body = deps.HorizontalGroup:new {
+                align = "center",
+                UIKit.createColorBar(deps, ribbon_w, ribbon_h, source_color, sc(2)),
+                deps.HorizontalSpan:new { width = ribbon_gap },
+                card_text_col,
+            }
+        end
         local summary_card = UIKit.createCardFrame(
             deps,
             content_w,
-            deps.VerticalGroup:new {
-                align = "left",
-                deps.TextBoxWidget:new {
-                    text = book.display_title or book.title or "未命名書籍",
-                    face = deps.getFace(23, true),
-                    bold = true,
-                    fgcolor = deps.Blitbuffer.COLOR_BLACK,
-                    width = card_inner_w,
-                    alignment = "left",
-                },
-                deps.VerticalSpan:new { width = sc(8) },
-                deps.TextBoxWidget:new {
-                    text = "作者：" .. (StringUtil.assertValidString(book.authors) and book.authors or "未知作者"),
-                    face = deps.getFace(19, false),
-                    fgcolor = deps.Blitbuffer.COLOR_BLACK,
-                    width = card_inner_w,
-                    alignment = "left",
-                },
-                deps.VerticalSpan:new { width = sc(6) },
-                deps.TextBoxWidget:new {
-                    text = meta_line,
-                    face = deps.getFace(17, false),
-                    fgcolor = deps.Blitbuffer.COLOR_BLACK,
-                    width = card_inner_w,
-                    alignment = "left",
-                },
-            },
+            card_body,
             {
                 padding = card_pad,
                 bordersize = sc(2),
-                color = UIKit.getSourceColor(deps, book.source) or UIKit.getTheme(deps).border_strong,
+                color = source_color or theme.border_strong,
             }
         )
 
@@ -374,22 +408,6 @@ local function buildBookDetailViewClass(deps)
                     show_parent = self,
                     callback = function()
                         self:startDownload()
-                    end,
-                })
-            )
-            table.insert(btn_items, deps.VerticalSpan:new { width = sc(10) })
-            table.insert(
-                btn_items,
-                UIKit.createButton(deps, {
-                    text = "返回列表",
-                    width = content_w,
-                    height = sc(48),
-                    text_font_size = 19,
-                    min_font_size = 16,
-                    primary = false,
-                    show_parent = self,
-                    callback = function()
-                        self:onClose()
                     end,
                 })
             )

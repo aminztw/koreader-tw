@@ -136,7 +136,7 @@ function BrowserView.filterShelfItems(data, query)
 
     local folders = {}
     for __, folder in ipairs(raw_folders) do
-        if matches(folder.title, folder.summary) then
+        if matches(folder.title, folder.summary, folder.search_text) then
             table.insert(folders, folder)
         end
     end
@@ -506,6 +506,45 @@ local function buildResultsViewClass(deps)
         end
     end
 
+    function View:openSourceFilterDialog(source_tabs)
+        local dialog
+        local buttons = {}
+        for i = 1, #(source_tabs or {}), 2 do
+            local row = {}
+            for j = i, math.min(i + 1, #source_tabs) do
+                local st = source_tabs[j]
+                local prefix = (st.id == self.source_filter) and "✓ " or ""
+                table.insert(row, {
+                    text = prefix .. tostring(st.label or st.id),
+                    callback = function()
+                        deps.UIManager:close(dialog)
+                        if self.source_filter ~= st.id then
+                            self.source_filter = st.id
+                            self.page = 1
+                            self:refresh()
+                        end
+                    end,
+                })
+            end
+            table.insert(buttons, row)
+        end
+        table.insert(buttons, {
+            {
+                text = "取消",
+                callback = function()
+                    deps.UIManager:close(dialog)
+                end,
+            },
+        })
+        dialog = deps.ButtonDialog:new {
+            title = "依書源篩選搜尋結果",
+            title_align = "left",
+            buttons = buttons,
+        }
+        deps.UIManager:show(dialog)
+        return dialog
+    end
+
     function View:showErrorDetails()
         local lines = {}
         for __, e in ipairs((self.result and self.result.errors) or {}) do
@@ -582,13 +621,34 @@ local function buildResultsViewClass(deps)
             right_buttons = right_btns,
         })
 
-        -- 若有 2 個以上書源回傳結果，顯示書源篩選列
+        -- 若有 2 個以上書源回傳結果，顯示書源篩選列（超過 3 個書源時第 4 格顯示「更多 ▾」）
         local filter_bar = nil
         local filter_h = 0
         if #source_tabs > 2 then
             local show_tabs = {}
-            for i = 1, math.min(#source_tabs, 4) do
-                table.insert(show_tabs, { key = source_tabs[i].id, label = source_tabs[i].label })
+            if #source_tabs <= 4 then
+                for i = 1, #source_tabs do
+                    table.insert(show_tabs, { key = source_tabs[i].id, label = source_tabs[i].label })
+                end
+            else
+                local active_idx = nil
+                for i = 2, #source_tabs do
+                    if source_tabs[i].id == self.source_filter then
+                        active_idx = i
+                        break
+                    end
+                end
+                table.insert(show_tabs, { key = source_tabs[1].id, label = source_tabs[1].label })
+                table.insert(show_tabs, { key = source_tabs[2].id, label = source_tabs[2].label })
+                if active_idx and active_idx > 3 then
+                    table.insert(show_tabs, {
+                        key = source_tabs[active_idx].id,
+                        label = source_tabs[active_idx].label,
+                    })
+                else
+                    table.insert(show_tabs, { key = source_tabs[3].id, label = source_tabs[3].label })
+                end
+                table.insert(show_tabs, { key = "__more__", label = "更多 ▾" })
             end
             filter_bar = UIKit.createSegmentedBar(deps, {
                 items = show_tabs,
@@ -600,6 +660,10 @@ local function buildResultsViewClass(deps)
                 min_font_size = 14,
                 show_parent = self,
                 on_select = function(chosen_id)
+                    if chosen_id == "__more__" then
+                        self:openSourceFilterDialog(source_tabs)
+                        return
+                    end
                     if self.source_filter ~= chosen_id then
                         self.source_filter = chosen_id
                         self.page = 1
@@ -739,6 +803,10 @@ local function buildResultsViewClass(deps)
                     self:onNextPage()
                 end
             end,
+            on_jump_page = function(target)
+                self.page = target
+                self:refresh()
+            end,
         })
 
         local main_items = {
@@ -802,6 +870,56 @@ local function buildShelfViewClass(deps)
         self.filter_query = self.filter_query or ""
     end
 
+    function View:applyFilterChip(chip)
+        if not chip then
+            return
+        end
+        if chip.url and self.source and type(self.source.browse) == "function" then
+            local function finish(data, err)
+                if data then
+                    local new_title = data.title or (self.current and self.current.title)
+                    self.current = {
+                        url = chip.url,
+                        title = new_title,
+                        data = data,
+                    }
+                    self.filter_query = ""
+                    self.page = 1
+                    recordLastShelf(self.source, chip.url, new_title, self.on_shelves_changed)
+                    self:refresh()
+                elseif err then
+                    deps.UIManager:show(deps.InfoMessage:new {
+                        text = "載入篩選清單失敗：\n" .. UIKit.friendlyError(err),
+                    })
+                end
+            end
+            local need_online = false
+            if type(self.source.needsOnline) == "function" then
+                need_online = self.source:needsOnline(chip.url)
+            end
+            if need_online then
+                UIKit.runAsyncTask(deps, {
+                    message = "正在載入篩選清單…",
+                    require_online = true,
+                    work = function()
+                        return self.source:browse(chip.url)
+                    end,
+                    on_done = function(completed, data, err)
+                        if completed then
+                            finish(data, err)
+                        end
+                    end,
+                })
+            else
+                finish(self.source:browse(chip.url))
+            end
+            return
+        end
+        self.filter_query = chip.label
+        self.page = 1
+        self:refresh()
+    end
+
     function View:openQuickFilterDialog(chips)
         local dialog
         local buttons = {}
@@ -813,29 +931,7 @@ local function buildShelfViewClass(deps)
                     text = chip.count and string.format("%s（%d）", chip.label, chip.count) or tostring(chip.label or ""),
                     callback = function()
                         deps.UIManager:close(dialog)
-                        if chip.url and self.source and type(self.source.browse) == "function" then
-                            local data, err = self.source:browse(chip.url)
-                            if data then
-                                local new_title = data.title or (self.current and self.current.title)
-                                self.current = {
-                                    url = chip.url,
-                                    title = new_title,
-                                    data = data,
-                                }
-                                self.filter_query = ""
-                                self.page = 1
-                                recordLastShelf(self.source, chip.url, new_title, self.on_shelves_changed)
-                                self:refresh()
-                            elseif err then
-                                deps.UIManager:show(deps.InfoMessage:new {
-                                    text = "載入篩選清單失敗：\n" .. UIKit.friendlyError(err),
-                                })
-                            end
-                            return
-                        end
-                        self.filter_query = chip.label
-                        self.page = 1
-                        self:refresh()
+                        self:applyFilterChip(chip)
                     end,
                 })
             end
@@ -1333,11 +1429,12 @@ local function buildShelfViewClass(deps)
         end
 
         local depth = #(self.stack or {})
+        local source_info = UIKit.getSourceInfo(self.source and self.source.ID, self.source)
         local subtitle
         if has_filter then
             subtitle = string.format("過濾後 %d / %d 個項目", #items, raw_count)
         elseif depth > 0 then
-            subtitle = string.format("第 %d 層 · %d 個項目", depth + 1, #items)
+            subtitle = string.format("%s › 第 %d 層 · %d 筆", source_info.short_name, depth + 1, #items)
         else
             subtitle = string.format("%d 個項目", #items)
         end
@@ -1388,8 +1485,9 @@ local function buildShelfViewClass(deps)
             local is_pinned = Settings:isShelfPinned(self.source.ID, cur_url)
             table.insert(right_buttons, {
                 text = is_pinned and "★ 常逛" or "☆ 常逛",
-                width = sc(78),
+                width = sc(72),
                 primary = is_pinned,
+                tone = is_pinned and "gold" or nil,
                 callback = function()
                     if is_pinned then
                         Settings:removePinnedShelf(self.source.ID, cur_url)
@@ -1425,7 +1523,7 @@ local function buildShelfViewClass(deps)
         if can_add_custom then
             table.insert(right_buttons, {
                 text = "自訂",
-                width = sc(70),
+                width = sc(62),
                 callback = function()
                     self:openDataGovCustomMenu()
                 end,
@@ -1434,7 +1532,7 @@ local function buildShelfViewClass(deps)
         if self.source and type(self.source.searchSite) == "function" then
             table.insert(right_buttons, {
                 text = "搜尋",
-                width = sc(70),
+                width = sc(62),
                 callback = function()
                     self:openWikiSearchDialog(data.wiki_site)
                 end,
@@ -1443,7 +1541,7 @@ local function buildShelfViewClass(deps)
         if raw_count > 0 then
             table.insert(right_buttons, {
                 text = "過濾",
-                width = sc(70),
+                width = sc(62),
                 primary = has_filter,
                 callback = function()
                     self:openFilterDialog()
@@ -1452,7 +1550,7 @@ local function buildShelfViewClass(deps)
         end
         table.insert(right_buttons, {
             text = "關閉",
-            width = sc(70),
+            width = sc(62),
             callback = function()
                 UIKit.closeAllScreens(deps)
             end,
@@ -1462,10 +1560,11 @@ local function buildShelfViewClass(deps)
             content_w = content_w,
             title = (self.current and self.current.title) or (self.source and self.source.NAME) or "書架",
             subtitle = subtitle,
+            accent_color = UIKit.getSourceColor(deps, self.source and self.source.ID),
             show_parent = self,
             left_button = {
                 text = (depth > 0) and "← 上一層" or "← 返回",
-                width = (depth > 0) and sc(108) or sc(96),
+                width = (depth > 0) and sc(98) or sc(86),
                 callback = function()
                     self:goBackOrClose()
                 end,
@@ -1497,25 +1596,74 @@ local function buildShelfViewClass(deps)
             table.insert(extra_bars, filter_bar)
             extra_h = extra_h + filter_bar:getSize().h + sc(8)
         elseif type(data.filter_chips) == "table" and #data.filter_chips > 0 then
-            local labels = {}
-            for i = 1, math.min(#data.filter_chips, 4) do
-                table.insert(labels, data.filter_chips[i].label)
+            local chips = data.filter_chips
+            local cur_url = self.current and self.current.url
+            local function isChipActive(chip)
+                if chip.url then
+                    return chip.url == cur_url
+                end
+                return self.filter_query == chip.label
             end
-            local quick_bar = UIKit.createButton(deps, {
-                text = string.format("依類型快篩：%s…（點此免打字篩選）", table.concat(labels, " · ")),
-                width = content_w,
-                height = sc(36),
-                text_font_size = 15,
-                min_font_size = 13,
-                bold = false,
-                tone = "chip",
-                bordersize = sc(1),
-                border_color = deps.Blitbuffer.COLOR_DARK_GRAY,
-                show_parent = self,
-                callback = function()
-                    self:openQuickFilterDialog(data.filter_chips)
-                end,
-            })
+            local display_chips = {}
+            local show_more = (#chips > 4)
+            if not show_more then
+                for i = 1, #chips do
+                    table.insert(display_chips, chips[i])
+                end
+            else
+                local active_idx = nil
+                for i = 1, #chips do
+                    if isChipActive(chips[i]) then
+                        active_idx = i
+                        break
+                    end
+                end
+                table.insert(display_chips, chips[1])
+                table.insert(display_chips, chips[2])
+                if active_idx and active_idx > 3 then
+                    table.insert(display_chips, chips[active_idx])
+                else
+                    table.insert(display_chips, chips[3])
+                end
+                table.insert(display_chips, { _more = true, label = "更多 ▾" })
+            end
+            local chip_gap = sc(6)
+            local chip_n = #display_chips
+            local chip_w = math.floor((content_w - (chip_gap * (chip_n - 1))) / chip_n)
+            local row_items = { align = "center" }
+            for i, entry in ipairs(display_chips) do
+                local chosen = entry
+                local w = (i == chip_n) and (content_w - (chip_w * (chip_n - 1)) - (chip_gap * (chip_n - 1))) or chip_w
+                local active = (not chosen._more) and isChipActive(chosen)
+                local raw_label = tostring(chosen.label or "")
+                local label = active and ("✓ " .. raw_label) or raw_label
+                local pill = UIKit.createButton(deps, {
+                    text = label,
+                    width = w,
+                    height = sc(38),
+                    text_font_size = 15,
+                    min_font_size = 13,
+                    bold = active,
+                    radius = sc(16),
+                    primary = active,
+                    tone = active and nil or "chip",
+                    bordersize = sc(1),
+                    border_color = active and UIKit.getTheme(deps).primary or UIKit.getTheme(deps).border,
+                    show_parent = self,
+                    callback = function()
+                        if chosen._more then
+                            self:openQuickFilterDialog(chips)
+                        else
+                            self:applyFilterChip(chosen)
+                        end
+                    end,
+                })
+                table.insert(row_items, pill)
+                if i < chip_n then
+                    table.insert(row_items, deps.HorizontalSpan:new { width = chip_gap })
+                end
+            end
+            local quick_bar = deps.HorizontalGroup:new(row_items)
             table.insert(extra_bars, quick_bar)
             extra_h = extra_h + quick_bar:getSize().h + sc(8)
         end
@@ -1631,6 +1779,10 @@ local function buildShelfViewClass(deps)
                 else
                     self:onNextPage()
                 end
+            end,
+            on_jump_page = function(target)
+                self.page = target
+                self:refresh()
             end,
         })
 

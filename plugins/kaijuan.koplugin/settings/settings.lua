@@ -17,6 +17,17 @@ local DEFAULT_SOURCES = {
     "openmuseum",
     "cbeta",
 }
+-- v1.6.0（加入開放博物館）之前已存在的內建書源清單，用於升級時自動啟用新增書源
+local LEGACY_KNOWN_SOURCES = {
+    "epubtw",
+    "wikisource",
+    "gutenberg",
+    "archive",
+    "datagov",
+    "moj_law",
+    "moex",
+    "cbeta",
+}
 
 local instance = nil
 local settings_path = nil
@@ -269,13 +280,37 @@ function Settings:clearRecentDownloads()
     self:save()
 end
 
--- 啟用搜尋的書源 ID 列表
+-- 啟用搜尋的書源 ID 列表（升級後自動合併尚未認識的新內建書源，不覆蓋既有取消勾選）
 function Settings:getEnabledSources()
     local saved = getStore():readSetting("enabled_sources")
-    if type(saved) == "table" then
-        return copyList(saved)
+    if type(saved) ~= "table" then
+        return copyList(DEFAULT_SOURCES)
     end
-    return copyList(DEFAULT_SOURCES)
+    local out = copyList(saved)
+    local known = getStore():readSetting("known_builtin_sources")
+    local known_list = (type(known) == "table") and known or LEGACY_KNOWN_SOURCES
+    local known_set = {}
+    for __, sid in ipairs(known_list) do
+        known_set[sid] = true
+    end
+    local enabled_set = {}
+    for __, sid in ipairs(out) do
+        enabled_set[sid] = true
+    end
+    local upgraded = false
+    for __, sid in ipairs(DEFAULT_SOURCES) do
+        if not known_set[sid] and not enabled_set[sid] then
+            table.insert(out, sid)
+            enabled_set[sid] = true
+            upgraded = true
+        end
+    end
+    if upgraded then
+        getStore():saveSetting("enabled_sources", out)
+        getStore():saveSetting("known_builtin_sources", copyList(DEFAULT_SOURCES))
+        self:save()
+    end
+    return out
 end
 
 function Settings:setEnabledSources(sources)
@@ -283,6 +318,7 @@ function Settings:setEnabledSources(sources)
         return false, "書源列表無效"
     end
     getStore():saveSetting("enabled_sources", copyList(sources))
+    getStore():saveSetting("known_builtin_sources", copyList(DEFAULT_SOURCES))
     self:save()
     return true
 end
@@ -521,6 +557,51 @@ end
 function Settings:clearLastShelf()
     getStore():saveSetting("last_shelf", nil)
     self:save()
+end
+
+-- 上次更新本地索引的時間戳記（預設超過 7 天且已連網時提示更新；關閉提示後暫緩 3 天）
+local INDEX_UPDATE_REMIND_SECONDS = 7 * 86400
+local INDEX_UPDATE_SNOOZE_SECONDS = 3 * 86400
+
+function Settings:getLastIndexUpdate()
+    local ts = tonumber(getStore():readSetting("last_index_update"))
+    if ts and ts > 0 then
+        return ts
+    end
+    return 0
+end
+
+function Settings:setLastIndexUpdate(ts)
+    local clean_ts = tonumber(ts) or os.time()
+    getStore():saveSetting("last_index_update", clean_ts)
+    getStore():saveSetting("index_update_snooze_until", 0)
+    self:save()
+    return clean_ts
+end
+
+function Settings:getIndexUpdateSnoozeUntil()
+    local ts = tonumber(getStore():readSetting("index_update_snooze_until"))
+    if ts and ts > 0 then
+        return ts
+    end
+    return 0
+end
+
+function Settings:snoozeIndexUpdate(now_ts, duration_sec)
+    local until_ts = (tonumber(now_ts) or os.time()) + (tonumber(duration_sec) or INDEX_UPDATE_SNOOZE_SECONDS)
+    getStore():saveSetting("index_update_snooze_until", until_ts)
+    self:save()
+    return until_ts
+end
+
+function Settings:shouldSuggestIndexUpdate(now_ts, max_age_sec, baseline_ts)
+    local now = tonumber(now_ts) or os.time()
+    if now < self:getIndexUpdateSnoozeUntil() then
+        return false
+    end
+    local max_age = tonumber(max_age_sec) or INDEX_UPDATE_REMIND_SECONDS
+    local effective_last = math.max(self:getLastIndexUpdate(), tonumber(baseline_ts) or 0)
+    return (now - effective_last) >= max_age
 end
 
 function Settings:setColorUI(mode)

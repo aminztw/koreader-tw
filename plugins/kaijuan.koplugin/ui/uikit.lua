@@ -260,6 +260,7 @@ function UIKit.getTheme(deps)
         notice_bg = resolveColor(bb, "#DDEBF8", bb.COLOR_LIGHT_GRAY),
         chip_bg = resolveColor(bb, "#ECF2F7", bb.COLOR_WHITE),
         gold_bg = resolveColor(bb, "#F9ECC2", bb.COLOR_LIGHT_GRAY),
+        gold = resolveColor(bb, "#8C6514", bb.COLOR_BLACK),
         source_colors = source_colors,
     }
 end
@@ -355,6 +356,10 @@ function UIKit.createButton(deps, opts)
             btn_bg = theme.success_bg
             btn_border = theme.success
             btn_bsize = opts.bordersize or (is_primary and sc(2) or sc(1))
+        elseif tone == "gold" then
+            btn_bg = theme.gold_bg
+            btn_border = theme.gold
+            btn_bsize = opts.bordersize or sc(2)
         elseif is_primary or tone == "primary" then
             btn_bg = theme.primary_bg
             btn_border = theme.primary
@@ -535,6 +540,7 @@ function UIKit.createHeader(deps, opts)
                     min_font_size = 15,
                     padding_h = sc(4),
                     primary = rb.primary,
+                    tone = rb.tone,
                     show_parent = opts.show_parent,
                     callback = rb.callback,
                 })
@@ -626,8 +632,9 @@ function UIKit.createHeader(deps, opts)
 
     local header_theme = UIKit.getTheme(deps)
     local header_rule
-    if header_theme.is_color and header_theme.brand then
-        header_rule = UIKit.createColorBar(deps, content_w, sc(3), header_theme.brand, sc(1))
+    local rule_color = opts.accent_color or header_theme.brand
+    if header_theme.is_color and rule_color then
+        header_rule = UIKit.createColorBar(deps, content_w, sc(3), rule_color, sc(1))
     else
         header_rule = deps.LineWidget:new {
             dimen = deps.Geom:new { w = content_w, h = sc(1) },
@@ -644,7 +651,125 @@ function UIKit.createHeader(deps, opts)
     }
 end
 
--- 統一底部分頁列：上一頁 | 第 X / Y 頁 | 下一頁（支援客製右側按鈕文字與 primary 樣式）
+-- 快速跳頁對話框（首頁、末頁、±5 頁與手動輸入頁碼）
+function UIKit.showPageJumpDialog(deps, current_page, total_pages, on_jump)
+    if type(on_jump) ~= "function" or (tonumber(total_pages) or 1) <= 1 then
+        return nil
+    end
+    local cur = math.max(1, math.min(total_pages, tonumber(current_page) or 1))
+    local dialog
+    local buttons = {}
+
+    local row1 = {}
+    if cur > 1 then
+        table.insert(row1, {
+            text = "第 1 頁（首頁）",
+            callback = function()
+                deps.UIManager:close(dialog)
+                on_jump(1)
+            end,
+        })
+    end
+    if cur < total_pages then
+        table.insert(row1, {
+            text = string.format("第 %d 頁（末頁）", total_pages),
+            callback = function()
+                deps.UIManager:close(dialog)
+                on_jump(total_pages)
+            end,
+        })
+    end
+    if #row1 > 0 then
+        table.insert(buttons, row1)
+    end
+
+    local row2 = {}
+    if cur > 1 then
+        local back5 = math.max(1, cur - 5)
+        table.insert(row2, {
+            text = string.format("往前 5 頁（第 %d 頁）", back5),
+            callback = function()
+                deps.UIManager:close(dialog)
+                on_jump(back5)
+            end,
+        })
+    end
+    if cur < total_pages then
+        local fwd5 = math.min(total_pages, cur + 5)
+        table.insert(row2, {
+            text = string.format("往後 5 頁（第 %d 頁）", fwd5),
+            callback = function()
+                deps.UIManager:close(dialog)
+                on_jump(fwd5)
+            end,
+        })
+    end
+    if #row2 > 0 then
+        table.insert(buttons, row2)
+    end
+
+    table.insert(buttons, {
+        {
+            text = "輸入指定頁碼…",
+            callback = function()
+                deps.UIManager:close(dialog)
+                local input_dlg
+                input_dlg = deps.InputDialog:new {
+                    title = string.format("跳至頁碼（1 – %d）", total_pages),
+                    input = tostring(cur),
+                    input_type = "number",
+                    buttons = {
+                        {
+                            {
+                                text = "取消",
+                                callback = function()
+                                    deps.UIManager:close(input_dlg)
+                                end,
+                            },
+                            {
+                                text = "前往",
+                                is_enter_default = true,
+                                callback = function()
+                                    local raw = input_dlg:getInputText() or ""
+                                    local n = tonumber(StringUtil.trim(raw))
+                                    if n and n >= 1 and n <= total_pages then
+                                        deps.UIManager:close(input_dlg)
+                                        on_jump(math.floor(n))
+                                    else
+                                        deps.UIManager:show(deps.InfoMessage:new {
+                                            text = string.format("請輸入 1 到 %d 之間的頁碼。", total_pages),
+                                            timeout = 2,
+                                        })
+                                    end
+                                end,
+                            },
+                        },
+                    },
+                }
+                deps.UIManager:show(input_dlg)
+                if type(input_dlg.onShowKeyboard) == "function" then
+                    input_dlg:onShowKeyboard()
+                end
+            end,
+        },
+        {
+            text = "取消",
+            callback = function()
+                deps.UIManager:close(dialog)
+            end,
+        },
+    })
+
+    dialog = deps.ButtonDialog:new {
+        title = string.format("快速跳頁（目前第 %d / %d 頁）", cur, total_pages),
+        title_align = "left",
+        buttons = buttons,
+    }
+    deps.UIManager:show(dialog)
+    return dialog
+end
+
+-- 統一底部分頁列：上一頁 | 第 X / Y 頁 | 下一頁（支援客製右側按鈕文字、primary 樣式與點選跳頁）
 function UIKit.createFooterPagination(deps, opts)
     opts = opts or {}
     local sc = deps.sc
@@ -680,14 +805,33 @@ function UIKit.createFooterPagination(deps, opts)
         show_parent = opts.show_parent,
         callback = opts.on_next,
     })
-    local page_label = deps.CenterContainer:new {
-        dimen = deps.Geom:new { w = info_w, h = sc(42) },
-        deps.TextWidget:new {
+    local page_inner
+    if total_pages > 2 and type(opts.on_jump_page) == "function" then
+        page_inner = UIKit.createButton(deps, {
+            text = string.format("第 %d / %d 頁 ▾", page, total_pages),
+            width = math.min(info_w, sc(180)),
+            height = sc(42),
+            text_font_size = 17,
+            min_font_size = 14,
+            bold = true,
+            bordersize = 0,
+            tone = "chip",
+            show_parent = opts.show_parent,
+            callback = function()
+                UIKit.showPageJumpDialog(deps, page, total_pages, opts.on_jump_page)
+            end,
+        })
+    else
+        page_inner = deps.TextWidget:new {
             text = string.format("第 %d / %d 頁", page, total_pages),
             face = deps.getFace(18, true),
             bold = true,
             fgcolor = deps.Blitbuffer.COLOR_BLACK,
-        },
+        }
+    end
+    local page_label = deps.CenterContainer:new {
+        dimen = deps.Geom:new { w = info_w, h = sc(42) },
+        page_inner,
     }
 
     return deps.VerticalGroup:new {

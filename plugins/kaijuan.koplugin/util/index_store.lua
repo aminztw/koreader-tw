@@ -6,6 +6,74 @@ local StringUtil = require("kaijuan.util.stringutil")
 local IndexStore = {}
 
 local cache_dir_override = nil
+local bundled_ts_override = nil
+local bundled_ts_cache = nil
+
+IndexStore.BUNDLED_INDEX_FILES = {
+    "data/datagov_index.json",
+    "data/taipei_pub_index.json",
+    "data/openmuseum_index.json",
+    "data/moex/index.json",
+    "data/moj_law/manifest.json",
+    "data/cbeta/index.json",
+}
+
+-- 純 Lua UTC ISO-8601 解析（YYYY-MM-DDTHH:MM:SSZ），不受裝置時區影響
+function IndexStore.parseIsoUtc(iso)
+    if type(iso) ~= "string" then
+        return nil
+    end
+    local y, m, d, hh, mm, ss = iso:match("^(%d%d%d%d)%-(%d%d)%-(%d%d)[T ](%d%d):(%d%d):(%d%d)Z?$")
+    y, m, d = tonumber(y), tonumber(m), tonumber(d)
+    hh, mm, ss = tonumber(hh), tonumber(mm), tonumber(ss)
+    if not (y and m and d and hh and mm and ss) then
+        return nil
+    end
+    if m < 1 or m > 12 or d < 1 or d > 31 or hh > 23 or mm > 59 or ss > 59 then
+        return nil
+    end
+    -- Howard Hinnant days_from_civil 演算法（回傳自 1970-01-01 起算之天數）
+    if m <= 2 then
+        y = y - 1
+    end
+    local era = math.floor(y / 400)
+    local yoe = y - era * 400
+    local mp = (m > 2) and (m - 3) or (m + 9)
+    local doy = math.floor((153 * mp + 2) / 5) + d - 1
+    local doe = yoe * 365 + math.floor(yoe / 4) - math.floor(yoe / 100) + doy
+    local days = era * 146097 + doe - 719468
+    return days * 86400 + hh * 3600 + mm * 60 + ss
+end
+
+function IndexStore._setBundledTimestampForTest(ts)
+    bundled_ts_override = ts
+    bundled_ts_cache = nil
+end
+
+function IndexStore.getNewestBundledTimestamp()
+    if bundled_ts_override ~= nil then
+        return tonumber(bundled_ts_override) or 0
+    end
+    if bundled_ts_cache ~= nil then
+        return bundled_ts_cache
+    end
+    local newest = 0
+    for __, rel in ipairs(IndexStore.BUNDLED_INDEX_FILES) do
+        local path = IndexStore.resolvePluginPath(rel)
+        local fh = io.open(path, "rb")
+        if fh then
+            local head = fh:read(512) or ""
+            fh:close()
+            local iso = head:match('"generated_at"%s*:%s*"([^"]+)"')
+            local ts = iso and IndexStore.parseIsoUtc(iso) or nil
+            if ts and ts > newest then
+                newest = ts
+            end
+        end
+    end
+    bundled_ts_cache = newest
+    return newest
+end
 
 local function stripBom(body)
     if type(body) ~= "string" then

@@ -74,6 +74,249 @@ function Moex.cleanExamShortName(exam_name, year)
     return (cleaned ~= "") and cleaned or "exam"
 end
 
+-- 估計 UTF-8 字串視覺寬度（ASCII 約 0.55，中文字／全形約 1.0）
+local function displayWidth(s)
+    if type(s) ~= "string" or s == "" then
+        return 0
+    end
+    local w = 0
+    local i = 1
+    local len = #s
+    while i <= len do
+        local b = s:byte(i)
+        if b < 0x80 then
+            w = w + 0.55
+            i = i + 1
+        elseif b < 0xE0 then
+            w = w + 1.0
+            i = i + 2
+        elseif b < 0xF0 then
+            w = w + 1.0
+            i = i + 3
+        else
+            w = w + 1.0
+            i = i + 4
+        end
+    end
+    return w
+end
+
+local function splitLiteral(str, sep)
+    local out = {}
+    local pos = 1
+    local sep_len = #sep
+    while true do
+        local idx = str:find(sep, pos, true)
+        if not idx then
+            local tail = StringUtil.trim(str:sub(pos))
+            if tail ~= "" then
+                table.insert(out, tail)
+            end
+            break
+        end
+        local piece = StringUtil.trim(str:sub(pos, idx - 1))
+        if piece ~= "" then
+            table.insert(out, piece)
+        end
+        pos = idx + sep_len
+    end
+    return out
+end
+
+local function normalizeExamSegment(seg, year_str, compact_medical)
+    local s = StringUtil.trim(seg or "")
+    if s == "" then
+        return ""
+    end
+    s = s:gsub("%(", "（"):gsub("%)", "）")
+    if year_str ~= "" then
+        s = s:gsub("^" .. year_str .. "年%s*", "")
+    end
+    -- 若分項本身以「第一次/第二次」開頭，先抽離以利剝除中間的考試別贅字
+    local seg_round = ""
+    local srp, srest = s:match("^(第[一二三四五六]次)(.+)$")
+    if srp and srest then
+        seg_round = srp
+        s = StringUtil.trim(srest)
+    end
+    -- 先保留特定標準簡稱
+    s = s:gsub("高等考試三級考試暨普通考試", "高普考（高考三級暨普考）")
+    s = s:gsub("高等考試一級暨二級考試", "高考一級暨二級")
+    s = s:gsub("高等考試一級暨二級", "高考一級暨二級")
+    -- 移除冗長考試別前綴
+    s = s:gsub("專門職業及技術人員高等暨普通考試", "")
+    s = s:gsub("專門職業及技術人員高等考試", "")
+    s = s:gsub("專門職業及技術人員普通考試", "")
+    s = s:gsub("專門職業及技術人員", "")
+    s = s:gsub("公務人員特種考試", "")
+    s = s:gsub("特種考試", "")
+    s = s:gsub("公務人員", "")
+    s = s:gsub("高等暨普通考試", "")
+    s = s:gsub("高等考試", "")
+    s = s:gsub("普通考試", "")
+    -- 分階段與試別簡化
+    s = s:gsub("考試分階段考試（第一階段考試）", "（一階）")
+    s = s:gsub("分階段考試（第一階段考試）", "（一階）")
+    s = s:gsub("考試分階段考試（第二階段考試）", "（二階）")
+    s = s:gsub("分階段考試（第二階段考試）", "（二階）")
+    s = s:gsub("考試分階段考試", "")
+    s = s:gsub("分階段考試", "")
+    s = s:gsub("考試（第一試）", "（一試）")
+    s = s:gsub("考試（第二試）", "（二試）")
+    -- 常見冗長名稱精簡
+    s = s:gsub("國家安全局國家安全情報人員", "國安情報")
+    s = s:gsub("法務部調查局調查人員", "調查局")
+    s = s:gsub("未具擬任職務任用資格取得法官遴選資格", "法官遴選")
+    s = s:gsub("國軍上校以上軍官轉任公務人員", "上校轉任")
+    s = s:gsub("國軍上校以上軍官轉任", "上校轉任")
+    s = s:gsub("退除役軍人轉任公務人員", "退除役轉任")
+    s = s:gsub("退除役軍人轉任", "退除役轉任")
+    s = s:gsub("外交領事人員及外交行政人員", "外交")
+    s = s:gsub("國際經濟商務人員", "國際經濟商務")
+    s = s:gsub("海岸巡防人員", "海巡")
+    s = s:gsub("移民行政人員", "移民行政")
+    s = s:gsub("地方政府人員", "地方政府特考")
+    s = s:gsub("離島地區人員", "離島地區特考")
+    s = s:gsub("交通事業鐵路人員", "鐵路")
+    s = s:gsub("交通事業郵政人員", "郵政")
+    s = s:gsub("交通事業公路人員", "公路")
+    s = s:gsub("交通事業港務人員", "港務")
+    s = s:gsub("保險代理人保險經紀人及保險公證人", "保險代經公")
+    s = s:gsub("消防設備人員", "消防設備")
+    s = s:gsub("專責報關人員", "專責報關")
+    s = s:gsub("驗光人員", "驗光")
+    s = s:gsub("導遊人員", "導遊")
+    s = s:gsub("領隊人員", "領隊")
+    s = s:gsub("身障人員", "身障")
+    s = s:gsub("身心障礙人員", "身障")
+    s = s:gsub("關務人員", "關務")
+    s = s:gsub("原住民族", "原住民")
+    s = s:gsub("民航人員", "民航")
+    s = s:gsub("司法人員", "司法")
+    s = s:gsub("警察人員", "警察")
+    s = s:gsub("一般警察人員", "一般警察")
+    s = s:gsub("（含第二次食品技師）", "（含食品）")
+    if compact_medical then
+        s = s:gsub("醫事檢驗師", "醫檢")
+        s = s:gsub("醫事放射師", "醫放")
+        s = s:gsub("物理治療師", "物治")
+        s = s:gsub("職能治療師", "職能")
+        s = s:gsub("呼吸治療師", "呼吸")
+        s = s:gsub("語言治療師", "語治")
+        s = s:gsub("牙體技術師", "牙體")
+        s = s:gsub("公共衛生師", "公衛")
+        s = s:gsub("社會工作師", "社工")
+        s = s:gsub("牙醫師藥師", "牙醫藥師")
+        s = s:gsub("營養師", "營養")
+        s = s:gsub("護理師", "護理")
+        s = s:gsub("醫師中醫師", "醫師中醫")
+        s = s:gsub("醫師牙醫師中醫師藥師", "醫師牙醫中醫藥師")
+        s = s:gsub("醫師牙醫師藥師", "醫師牙醫藥師")
+    end
+    -- 移除句尾贅字（保留「初等考試」與「地方政府特考」等完整稱呼）
+    if s ~= "初等考試" then
+        s = s:gsub("人員考試$", "")
+        s = s:gsub("考試（", "（")
+        s = s:gsub("考試$", "")
+        s = s:gsub("人員$", "")
+    end
+    s = StringUtil.trim(s)
+    -- 修正「地方政府」在「公務人員」被先移除後未補上「特考」的情況
+    if s == "地方政府" or s == "離島地區" then
+        s = s .. "特考"
+    end
+    -- 若移除前綴後有分項「第X次」（如「第一次食品技師」），接回前方
+    if seg_round ~= "" then
+        s = seg_round .. s
+    end
+    s = s:gsub("%s+", " ")
+    return s
+end
+
+-- 將考選部官方長標題精簡為適合電子紙雙行卡片閱讀的 (short_title, summary_line)
+function Moex.formatExamDisplay(exam_name, year, code, opts)
+    opts = opts or {}
+    local raw = tostring(exam_name or code or "")
+    local year_str = year and tostring(year) or raw:match("^(%d+)年") or ""
+    local body = raw:gsub("%(", "（"):gsub("%)", "）")
+    if year_str ~= "" then
+        body = body:gsub("^" .. year_str .. "年%s*", "")
+    end
+    -- 切出開頭的「第X次」避免與各分項重複
+    local round_prefix = ""
+    local rp, rest_body = body:match("^(第[一二三四五六]次)(.+)$")
+    if rp and rest_body then
+        round_prefix = rp
+        body = StringUtil.trim(rest_body)
+    end
+    -- 先保護「高普考」與移除「高等暨普通考試」，再將剩餘「暨普通考試」視為分隔符
+    body = body:gsub("高等考試三級考試暨普通考試", "高普考（三級暨普考）")
+    body = body:gsub("高等考試三級暨普通考試", "高普考（三級暨普考）")
+    body = body:gsub("高等暨普通考試", "")
+    body = body:gsub("暨普通考試", "、")
+    local raw_parts = splitLiteral(body, "、")
+    if #raw_parts == 0 then
+        local fallback = (year_str ~= "" and (year_str .. "年 ") or "") .. raw
+        local meta = opts.for_search
+                and string.format("民國 %s 年 · 考選部歷屆試題", year_str)
+            or string.format("民國 %s 年 · 代碼 %s", year_str, tostring(code or ""))
+        return fallback, meta
+    end
+
+    local compact_medical = (#raw_parts >= 6)
+    local parts = {}
+    local seen = {}
+    for __, rp_item in ipairs(raw_parts) do
+        local cleaned = normalizeExamSegment(rp_item, year_str, compact_medical)
+        if cleaned ~= "" and not seen[cleaned] then
+            seen[cleaned] = true
+            table.insert(parts, cleaned)
+        end
+    end
+    if #parts == 0 then
+        parts[1] = raw
+    end
+
+    local prefix = ""
+    if year_str ~= "" then
+        prefix = year_str .. "年 "
+    end
+    if round_prefix ~= "" then
+        prefix = prefix .. round_prefix .. " "
+    end
+
+    local max_title_w = 21
+    local title_parts = {}
+    local cur = prefix
+    local split_idx = #parts + 1
+    for i, part in ipairs(parts) do
+        local candidate = (#title_parts == 0) and (prefix .. part) or (cur .. "／" .. part)
+        if #title_parts == 0 or displayWidth(candidate) <= max_title_w then
+            table.insert(title_parts, part)
+            cur = candidate
+        else
+            split_idx = i
+            break
+        end
+    end
+
+    local short_title = prefix .. table.concat(title_parts, "／")
+    local summary_line
+    if split_idx <= #parts then
+        local rest_parts = {}
+        for i = split_idx, #parts do
+            table.insert(rest_parts, parts[i])
+        end
+        local tail = opts.for_search and " · 考選部" or (code and (" · " .. tostring(code)) or "")
+        summary_line = "含：" .. table.concat(rest_parts, "／") .. tail
+    elseif opts.for_search then
+        summary_line = string.format("民國 %s 年 · 考選部歷屆試題", year_str)
+    else
+        summary_line = string.format("民國 %s 年 · 代碼 %s", year_str, tostring(code or ""))
+    end
+    return short_title, summary_line
+end
+
 function Moex.examSubdir(year, exam_name)
     local short = Moex.cleanExamShortName(exam_name, year)
     return "開卷文獻庫/考選部歷屆試題/" .. tostring(year) .. "_" .. short
@@ -413,10 +656,12 @@ function Moex:browse(url)
                 keep = (tostring(y) == yr_filter)
             end
             if keep then
+                local short_title, summary_line = Moex.formatExamDisplay(e.n, e.y, e.c)
                 table.insert(folders, {
                     id = "moex_exam_" .. tostring(e.c),
-                    title = e.n or tostring(e.c),
-                    summary = string.format("民國 %s 年 · 代碼 %s", tostring(e.y or ""), tostring(e.c or "")),
+                    title = short_title,
+                    summary = summary_line,
+                    search_text = e.n,
                     url = "moex:exam:" .. tostring(e.f),
                     is_folder = true,
                 })
@@ -458,13 +703,14 @@ function Moex:browse(url)
     end
     local pdf_base = idx_data.pdf_base or Moex.DEFAULT_PDF_BASE
 
+    local entry_short_title = Moex.formatExamDisplay(entry.n, entry.y, entry.c)
     if sub == "common" then
         local books = {}
         for __, subj in ipairs(detail.common or {}) do
             table.insert(books, makeSubjectBook(entry, "共同科目", subj, pdf_base))
         end
         return {
-            title = "★ 共同科目 · " .. Moex.cleanExamShortName(entry.n, entry.y),
+            title = "★ 共同科目 · " .. entry_short_title,
             folders = {},
             books = books,
             next_url = nil,
@@ -483,7 +729,7 @@ function Moex:browse(url)
             table.insert(books, makeSubjectBook(entry, grp.g, subj, pdf_base))
         end
         return {
-            title = tostring(grp.g or "類科") .. " · " .. Moex.cleanExamShortName(entry.n, entry.y),
+            title = tostring(grp.g or "類科") .. " · " .. entry_short_title,
             folders = {},
             books = books,
             next_url = nil,
@@ -511,7 +757,7 @@ function Moex:browse(url)
         })
     end
     return {
-        title = Moex.cleanExamShortName(entry.n, entry.y),
+        title = entry_short_title,
         folders = folders,
         books = {},
         next_url = nil,
@@ -557,11 +803,15 @@ function Moex:search(query, page)
 
     for __, entry in ipairs(idx_data.exams or {}) do
         if matches(entry.n) or matches(tostring(entry.c or "")) then
+            local short_title, summary_line = Moex.formatExamDisplay(entry.n, entry.y, entry.c, {
+                for_search = true,
+            })
             table.insert(folders, {
                 id = "moex_exam_" .. tostring(entry.c),
                 source_id = Moex.ID,
-                title = entry.n or tostring(entry.c),
-                summary = string.format("民國 %s 年 · 考選部歷屆試題", tostring(entry.y or "")),
+                title = short_title,
+                summary = summary_line,
+                search_text = entry.n,
                 url = "moex:exam:" .. tostring(entry.f),
                 is_folder = true,
             })
