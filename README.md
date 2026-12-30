@@ -2,7 +2,7 @@
 
 # KOReader TW
 
-把台灣繁中閱讀器的麻煩事一次裝好：繁中介面、直排標點置中、注音鍵盤、教育部辭典、開卷文獻庫，還能連 Wi-Fi 直接換 17 款免費中文字體。
+把台灣繁中閱讀器的麻煩事一次裝好：繁中介面、直排標點置中、注音鍵盤、教育部辭典、開卷文獻庫，還能連 Wi-Fi 直接換 18 款免費中文字體。
 
 [![Release](https://img.shields.io/github/v/release/aminztw/koreader-tw?label=Release&style=flat-square&color=2f363d)](https://github.com/aminztw/koreader-tw/releases/latest)
 [![Platforms](https://img.shields.io/badge/Platforms-Kindle%20%7C%20Kobo%20%7C%20Android%20%7C%20PocketBook-586069?style=flat-square)](#快速安裝)
@@ -24,7 +24,7 @@
 
 | 項目 | 原版 KOReader | KOReader TW |
 | --- | --- | --- |
-| 介面與字體 | 裝完是英文，中文字體要自己傳 | 裝完就是繁體中文，內建 **Noto Sans CJK TC**，還能連 Wi-Fi 一鍵下載 17 款繁體、簡轉繁與注音字體 |
+| 介面與字體 | 裝完是英文，中文字體要自己傳 | 裝完就是繁體中文，內建 **Noto Sans CJK TC**，還能連 Wi-Fi 一鍵下載 18 款繁體、簡轉繁與注音字體 |
 | 直排與漫畫 | 只能橫排 | 支援直排、台灣標點置中、兩位英數合排（如 `3D`、`5G`），漫畫也能右往左翻 |
 | 注音輸入 | 沒有注音鍵盤 | 內建大千注音鍵盤，離線就能打字、切繁簡、記住常用選字 |
 | 查中文辭典 | 要自己找檔轉成 StarDict 再複製 | 內建隨身辭典，連 Wi-Fi 就能裝教育部辭典，Kobo／BOOX／HyRead 原生系統也能共用 |
@@ -327,7 +327,7 @@ ExcludeSyncFolders=(\\.(?!kobo|adobe).+|([^.][^/]*/)+\\..+)
 ### 🔤 繁中字型管理（tcfontman）
 
 - **入口**：「**工具 → 繁中字型管理**」。
-- **17 款免費開源字體**：涵蓋簡轉繁（8 款，含 1 款注音）、純繁體（6 款，含全字庫正宋／正楷＋Ext-B 補字包）與親子注音（3 款純繁）；直接從作者官方頁面下載並校驗，裝好可當場試讀，新手直接點 `★精選` 裝 3 套就夠用。
+- **18 款免費開源字體**：涵蓋簡轉繁（8 款，含 1 款注音）、純繁體（7 款，含源流明體與全字庫正宋／正楷＋Ext-B 補字包）與親子注音（3 款純繁）；直接從作者官方頁面下載並校驗，裝好可當場試讀，新手直接點 `★精選` 裝 3 套就夠用。
 - **不佔兩份空間**：預設與 Kindle／Kobo 原廠書櫃共用資料夾，也可改存 KOReader 專用資料夾（支援 Android）。
 
 | <img src="doc/screenshots/zh-tw-tcfontman-home.png" width="240" alt="繁中字型管理主畫面（卡片式字型市集）" /> | <img src="doc/screenshots/zh-tw-tcfontman-detail.png" width="240" alt="繁中字型管理詳情頁（即時試讀預覽）" /> |
@@ -352,7 +352,7 @@ ExcludeSyncFolders=(\\.(?!kobo|adobe).+|([^.][^/]*/)+\\..+)
 | --- | --- | --- |
 | [bopomofo.koplugin](https://github.com/aminztw/bopomofo.koplugin) | 離線大千注音鍵盤，支援繁簡切換與選字記憶 | 本分支已內建 |
 | [pocketdictionary.koplugin](https://github.com/aminztw/pocketdictionary.koplugin) | 離線教育部與多語辭典，支援 Kobo／BOOX／HyRead 原生字典 | 已內建；獨立版支援外掛內更新 |
-| [tcfontman.koplugin](https://github.com/aminztw/tcfontman.koplugin) | 連 Wi-Fi 下載 17 款繁中、簡轉繁與注音字型 | 本分支已內建 |
+| [tcfontman.koplugin](https://github.com/aminztw/tcfontman.koplugin) | 連 Wi-Fi 下載 18 款繁中、簡轉繁與注音字型 | 本分支已內建 |
 | [kaijuan.koplugin](https://github.com/aminztw/kaijuan.koplugin) | 開卷文獻庫：連 Wi-Fi 搜尋、逛書架與下載免費合法中文書源及 OPDS | 本分支已內建 |
 
 <a id="常見問題與回報"></a>
@@ -382,7 +382,7 @@ ExcludeSyncFolders=(\\.(?!kobo|adobe).+|([^.][^/]*/)+\\..+)
 **KOReader TW** is a Traditional Chinese (Taiwan) soft fork of [m-tky/koreader-tategumi](https://github.com/m-tky/koreader-tategumi) and upstream [KOReader](https://github.com/koreader/koreader), preconfigured for e-ink readers.
 
 - **Reading & typography**: Traditional Chinese (`zh-TW`) default UI with **Noto Sans CJK TC**, vertical EPUB (`writing-mode: vertical-rl`) with Taiwan centered vertical punctuation (`vert`/`vrt2`), automatic tate-chu-yoko (`英數縱中橫`), and right-to-left manga page order.
-- **Bundled plugins**: Offline Bopomofo keyboard ([bopomofo.koplugin](https://github.com/aminztw/bopomofo.koplugin)), offline Pocket Dictionary with one-tap MOE downloads and Kobo/BOOX/HyRead native dictionary support ([pocketdictionary.koplugin](https://github.com/aminztw/pocketdictionary.koplugin)), a 17-font TC/S2T/Zhuyin open-source font manager ([tcfontman.koplugin](https://github.com/aminztw/tcfontman.koplugin)), and the KaiJuan Chinese ebook catalog ([kaijuan.koplugin](https://github.com/aminztw/kaijuan.koplugin)).
+- **Bundled plugins**: Offline Bopomofo keyboard ([bopomofo.koplugin](https://github.com/aminztw/bopomofo.koplugin)), offline Pocket Dictionary with one-tap MOE downloads and Kobo/BOOX/HyRead native dictionary support ([pocketdictionary.koplugin](https://github.com/aminztw/pocketdictionary.koplugin)), an 18-font TC/S2T/Zhuyin open-source font manager ([tcfontman.koplugin](https://github.com/aminztw/tcfontman.koplugin)), and the KaiJuan Chinese ebook catalog ([kaijuan.koplugin](https://github.com/aminztw/kaijuan.koplugin)).
 - **Device setup**: One-command Kindle and Kobo installers, with Kobo 4.45/4.46 Bluetooth exit and MTK cold-start Wi-Fi fixes built in.
 - **Links**: [Latest stable](https://github.com/aminztw/koreader-tw/releases/latest) · [Development (nightly)](https://github.com/aminztw/koreader-tw/releases/tag/nightly) · [Changelog (zh-TW)](CHANGELOG.zh-TW.md) · [Issues](https://github.com/aminztw/koreader-tw/issues)
 - **Upstream**: Vertical rendering and Japanese docs are maintained at [m-tky/koreader-tategumi](https://github.com/m-tky/koreader-tategumi). Please report fork-specific issues here rather than upstream.
