@@ -54,6 +54,23 @@ function UIKit.closeAllScreens(deps)
     return #screens
 end
 
+-- 關閉首頁以上的所有堆疊畫面，一鍵回到開卷主畫面
+function UIKit.returnToHome(deps)
+    if #active_screens <= 1 then
+        return 0
+    end
+    local to_close = {}
+    for i = #active_screens, 2, -1 do
+        table.insert(to_close, active_screens[i])
+        table.remove(active_screens, i)
+    end
+    local d = deps or UIKit.loadDeps()
+    for __, screen in ipairs(to_close) do
+        d.UIManager:close(screen)
+    end
+    return #to_close
+end
+
 function UIKit._setDepsForTest(mock_deps)
     cached_deps = mock_deps
     active_screens = {}

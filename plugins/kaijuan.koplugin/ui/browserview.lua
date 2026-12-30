@@ -1270,6 +1270,194 @@ local function buildShelfViewClass(deps)
         return true
     end
 
+    function View:goToHome()
+        local closed = UIKit.returnToHome(deps)
+        if closed == 0 then
+            UIKit.unregisterScreen(self)
+            deps.UIManager:close(self)
+        end
+        return true
+    end
+
+    function View:goToSourceRoot()
+        if not (self.stack and #self.stack > 0) then
+            return false
+        end
+        local root = self.stack[1]
+        self.stack = {}
+        self.current = {
+            url = root.url,
+            title = root.title,
+            data = root.data,
+        }
+        self.filter_query = ""
+        self.page = root.page or 1
+        self:refresh()
+        return true
+    end
+
+    function View:openOverflowMenu()
+        local data = (self.current and self.current.data) or { folders = {}, books = {} }
+        local raw_count = #(data.folders or {}) + #(data.books or {})
+        local has_filter = StringUtil.trim(self.filter_query or "") ~= ""
+        local depth = #(self.stack or {})
+        local source_info = UIKit.getSourceInfo(self.source and self.source.ID, self.source)
+        local can_add_custom = (depth == 0) and self.source and (type(self.source.discover) == "function")
+        local bookmark = data.bookmark_entry
+        local has_dataset_bookmark = type(bookmark) == "table" and StringUtil.assertValidString(bookmark.id)
+        local items = {}
+
+        if raw_count > 0 then
+            if has_filter then
+                table.insert(items, {
+                    id = "clear_filter",
+                    icon = "appbar.search",
+                    text = "清除過濾：「" .. UIKit.utf8Truncate(self.filter_query, 10) .. "」",
+                    callback = function()
+                        self.filter_query = ""
+                        self.page = 1
+                        self:refresh()
+                    end,
+                })
+            end
+            table.insert(items, {
+                id = "filter",
+                icon = "appbar.search",
+                text = "過濾目前清單",
+                callback = function()
+                    self:openFilterDialog()
+                end,
+            })
+        end
+
+        if has_dataset_bookmark then
+            local is_saved = false
+            for __, existing in ipairs(Settings:getDataGovDatasets()) do
+                if existing.id == bookmark.id then
+                    is_saved = true
+                    break
+                end
+            end
+            table.insert(items, {
+                id = "dataset_bookmark",
+                icon = is_saved and "star.full" or "star.empty",
+                text = is_saved and "取消收藏此資料集" or "收藏此資料集",
+                callback = function()
+                    if is_saved then
+                        Settings:removeDataGovDataset(bookmark.id)
+                    else
+                        Settings:addDataGovDataset(bookmark)
+                    end
+                    if self.stack and self.stack[1] and self.source then
+                        local refreshed = self.source:browse(nil)
+                        if refreshed then
+                            self.stack[1].data = refreshed
+                        end
+                    end
+                    deps.UIManager:show(deps.InfoMessage:new {
+                        text = is_saved and "已從「我的收藏與自訂」移除。"
+                            or "已收藏至「我的收藏與自訂」！",
+                        timeout = 2,
+                    })
+                    self:refresh()
+                end,
+            })
+        elseif
+            self.source
+            and StringUtil.assertValidString(self.source.ID)
+            and (depth > 0 or StringUtil.assertValidString(self.current and self.current.url))
+        then
+            local cur_url = (self.current and self.current.url) or ""
+            local cur_title = (self.current and self.current.title) or self.source.NAME or ""
+            local is_pinned = Settings:isShelfPinned(self.source.ID, cur_url)
+            table.insert(items, {
+                id = "pin_shelf",
+                icon = is_pinned and "star.full" or "star.empty",
+                text = is_pinned and "取消常逛收藏" or "加入常逛分類",
+                callback = function()
+                    if is_pinned then
+                        Settings:removePinnedShelf(self.source.ID, cur_url)
+                        deps.UIManager:show(deps.InfoMessage:new {
+                            text = "已取消常逛收藏。",
+                            timeout = 2,
+                        })
+                    else
+                        local added, add_err = Settings:addPinnedShelf({
+                            source_id = self.source.ID,
+                            url = cur_url,
+                            title = cur_title,
+                            source_name = self.source.NAME or "",
+                        })
+                        if not added then
+                            deps.UIManager:show(deps.InfoMessage:new {
+                                text = tostring(add_err),
+                            })
+                            return
+                        end
+                        deps.UIManager:show(deps.InfoMessage:new {
+                            text = "已加入「★ 常逛分類」！",
+                            timeout = 2,
+                        })
+                    end
+                    if type(self.on_shelves_changed) == "function" then
+                        self.on_shelves_changed()
+                    end
+                    self:refresh()
+                end,
+            })
+        end
+
+        if can_add_custom then
+            table.insert(items, {
+                id = "custom_datagov",
+                icon = "appbar.tools",
+                text = "自訂政府資料集",
+                callback = function()
+                    self:openDataGovCustomMenu()
+                end,
+            })
+        end
+        if self.source and type(self.source.searchSite) == "function" then
+            table.insert(items, {
+                id = "wiki_search",
+                icon = "appbar.search",
+                text = "搜尋維基書庫",
+                callback = function()
+                    self:openWikiSearchDialog(data.wiki_site)
+                end,
+            })
+        end
+        if depth >= 2 then
+            table.insert(items, {
+                id = "source_root",
+                icon = "back.top",
+                text = string.format("回到「%s」頂層", source_info.short_name),
+                callback = function()
+                    self:goToSourceRoot()
+                end,
+            })
+        end
+        if depth > 0 then
+            table.insert(items, {
+                id = "home",
+                icon = "home",
+                text = "回到開卷首頁",
+                callback = function()
+                    self:goToHome()
+                end,
+            })
+        end
+        table.insert(items, {
+            id = "close",
+            icon = "close",
+            text = "關閉開卷文獻庫",
+            callback = function()
+                UIKit.closeAllScreens(deps)
+            end,
+        })
+        return UIKit.showAnchoredMenu(deps, { items = items })
+    end
+
     function View:loadMore()
         local data = self.current and self.current.data
         if not (data and data.next_url) then
@@ -1439,120 +1627,29 @@ local function buildShelfViewClass(deps)
             subtitle = string.format("%d 個項目", #items)
         end
 
-        local can_add_custom = (depth == 0) and self.source and (type(self.source.discover) == "function")
         local right_buttons = {}
-        local bookmark = data.bookmark_entry
-        local has_dataset_bookmark = type(bookmark) == "table" and StringUtil.assertValidString(bookmark.id)
-        if has_dataset_bookmark then
-            local is_saved = false
-            for __, existing in ipairs(Settings:getDataGovDatasets()) do
-                if existing.id == bookmark.id then
-                    is_saved = true
-                    break
-                end
-            end
+        if depth > 0 then
             table.insert(right_buttons, {
-                text = is_saved and "✓ 已收藏" or "★ 收藏",
-                width = sc(96),
-                primary = not is_saved,
+                icon = "home",
+                fallback_text = "首頁",
+                width = sc(44),
+                height = sc(44),
+                icon_size = sc(26),
+                bordersize = 0,
                 callback = function()
-                    if is_saved then
-                        Settings:removeDataGovDataset(bookmark.id)
-                    else
-                        Settings:addDataGovDataset(bookmark)
-                    end
-                    if self.stack and self.stack[1] and self.source then
-                        local refreshed = self.source:browse(nil)
-                        if refreshed then
-                            self.stack[1].data = refreshed
-                        end
-                    end
-                    deps.UIManager:show(deps.InfoMessage:new {
-                        text = is_saved and "已從「我的收藏與自訂」移除。"
-                            or "已收藏至「我的收藏與自訂」！",
-                        timeout = 2,
-                    })
-                    self:refresh()
-                end,
-            })
-        elseif
-            self.source
-            and StringUtil.assertValidString(self.source.ID)
-            and (depth > 0 or StringUtil.assertValidString(self.current and self.current.url))
-        then
-            local cur_url = (self.current and self.current.url) or ""
-            local cur_title = (self.current and self.current.title) or self.source.NAME or ""
-            local is_pinned = Settings:isShelfPinned(self.source.ID, cur_url)
-            table.insert(right_buttons, {
-                text = is_pinned and "★ 常逛" or "☆ 常逛",
-                width = sc(72),
-                primary = is_pinned,
-                tone = is_pinned and "gold" or nil,
-                callback = function()
-                    if is_pinned then
-                        Settings:removePinnedShelf(self.source.ID, cur_url)
-                        deps.UIManager:show(deps.InfoMessage:new {
-                            text = "已取消常逛收藏。",
-                            timeout = 2,
-                        })
-                    else
-                        local added, add_err = Settings:addPinnedShelf({
-                            source_id = self.source.ID,
-                            url = cur_url,
-                            title = cur_title,
-                            source_name = self.source.NAME or "",
-                        })
-                        if not added then
-                            deps.UIManager:show(deps.InfoMessage:new {
-                                text = tostring(add_err),
-                            })
-                            return
-                        end
-                        deps.UIManager:show(deps.InfoMessage:new {
-                            text = "已加入「★ 常逛分類」！",
-                            timeout = 2,
-                        })
-                    end
-                    if type(self.on_shelves_changed) == "function" then
-                        self.on_shelves_changed()
-                    end
-                    self:refresh()
-                end,
-            })
-        end
-        if can_add_custom then
-            table.insert(right_buttons, {
-                text = "自訂",
-                width = sc(62),
-                callback = function()
-                    self:openDataGovCustomMenu()
-                end,
-            })
-        end
-        if self.source and type(self.source.searchSite) == "function" then
-            table.insert(right_buttons, {
-                text = "搜尋",
-                width = sc(62),
-                callback = function()
-                    self:openWikiSearchDialog(data.wiki_site)
-                end,
-            })
-        end
-        if raw_count > 0 then
-            table.insert(right_buttons, {
-                text = "過濾",
-                width = sc(62),
-                primary = has_filter,
-                callback = function()
-                    self:openFilterDialog()
+                    self:goToHome()
                 end,
             })
         end
         table.insert(right_buttons, {
-            text = "關閉",
-            width = sc(62),
+            icon = "appbar.menu",
+            fallback_text = "☰",
+            width = sc(44),
+            height = sc(44),
+            icon_size = sc(28),
+            bordersize = 0,
             callback = function()
-                UIKit.closeAllScreens(deps)
+                self:openOverflowMenu()
             end,
         })
 
