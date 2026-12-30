@@ -298,11 +298,11 @@ local function buildSettingCard(deps, width, opts)
     return UIKit.createActionCard(deps, {
         width = width,
         pad_h = sc(12),
-        pad_v = sc(10),
-        btn_min_width = sc(110),
-        btn_ratio = 0.28,
+        pad_v = sc(8),
+        btn_min_width = sc(106),
+        btn_ratio = 0.26,
         btn_text = opts.button_text,
-        btn_height = sc(44),
+        btn_height = sc(40),
         btn_font_size = 17,
         btn_min_font_size = 14,
         btn_primary = opts.button_primary == true,
@@ -314,15 +314,15 @@ local function buildSettingCard(deps, width, opts)
                 align = "left",
                 deps.TextWidget:new {
                     text = opts.title,
-                    face = deps.getFace(20, true),
+                    face = deps.getFace(19, true),
                     bold = true,
                     fgcolor = deps.Blitbuffer.COLOR_BLACK,
                     max_width = left_w,
                 },
-                deps.VerticalSpan:new { width = sc(3) },
+                deps.VerticalSpan:new { width = sc(2) },
                 deps.TextBoxWidget:new {
                     text = opts.desc,
-                    face = deps.getFace(16, false),
+                    face = deps.getFace(15, false),
                     fgcolor = deps.Blitbuffer.COLOR_BLACK,
                     width = left_w,
                     alignment = "left",
@@ -334,8 +334,8 @@ end
 
 local function buildSettingsViewClass(deps)
     local View = UIKit.createScreenClass(deps, {
-        paginated = false,
-        defaults = { on_changed = nil },
+        paginated = true,
+        defaults = { on_changed = nil, page = 1 },
     })
 
     function View:changed()
@@ -390,9 +390,8 @@ local function buildSettingsViewClass(deps)
         local group_by_source = Settings:getGroupBySource()
         local history_count = #Settings:getSearchHistory()
 
-        local card_gap = sc(9)
-        local card_items = {
-            align = "center",
+        local card_gap = sc(7)
+        local cards = {
             buildSettingCard(deps, content_w, {
                 title = "繁簡雙向搜尋",
                 desc = "輸入繁體或簡體，自動同時搜尋兩邊書名",
@@ -404,7 +403,6 @@ local function buildSettingsViewClass(deps)
                     self:changed()
                 end,
             }),
-            deps.VerticalSpan:new { width = card_gap },
             buildSettingCard(deps, content_w, {
                 title = "偏好字體",
                 desc = "維基文庫優先顯示繁體或簡體版本",
@@ -416,7 +414,6 @@ local function buildSettingsViewClass(deps)
                     end)
                 end,
             }),
-            deps.VerticalSpan:new { width = card_gap },
             buildSettingCard(deps, content_w, {
                 title = "偏好電子書格式",
                 desc = "下載時優先挑選的格式，推薦 EPUB",
@@ -428,7 +425,6 @@ local function buildSettingsViewClass(deps)
                     end)
                 end,
             }),
-            deps.VerticalSpan:new { width = card_gap },
             buildSettingCard(deps, content_w, {
                 title = "啟用的搜尋書源",
                 desc = "搜尋時要查詢哪些免費與私人書庫",
@@ -440,7 +436,6 @@ local function buildSettingsViewClass(deps)
                     end)
                 end,
             }),
-            deps.VerticalSpan:new { width = card_gap },
             buildSettingCard(deps, content_w, {
                 title = "下載儲存資料夾",
                 desc = dir_short,
@@ -452,7 +447,6 @@ local function buildSettingsViewClass(deps)
                     end)
                 end,
             }),
-            deps.VerticalSpan:new { width = card_gap },
             buildSettingCard(deps, content_w, {
                 title = "依書源自動分類子資料夾",
                 desc = "開啟時自動存入「書庫名稱」子資料夾（相容舊版根目錄）",
@@ -475,9 +469,8 @@ local function buildSettingsViewClass(deps)
         if has_color_cap then
             local color_mode = Settings:getColorUI()
             local is_auto = (color_mode == "auto")
-            table.insert(card_items, deps.VerticalSpan:new { width = card_gap })
             table.insert(
-                card_items,
+                cards,
                 buildSettingCard(deps, content_w, {
                     title = "彩色介面主題",
                     desc = "僅於彩色電子紙啟用柔和色條與淺底色塊，黑白機一律維持高對比黑白",
@@ -492,24 +485,23 @@ local function buildSettingsViewClass(deps)
             )
         end
 
-        local cards_col = deps.VerticalGroup:new(card_items)
-
-        local bottom_area = deps.VerticalGroup:new {
-            align = "center",
-            deps.LineWidget:new {
-                dimen = deps.Geom:new { w = content_w, h = sc(1) },
-                background = UIKit.getTheme(deps).divider,
-            },
-            deps.VerticalSpan:new { width = sc(10) },
-            UIKit.createButton(deps, {
-                text = string.format("清除最近搜尋紀錄 (%d)", history_count),
-                width = content_w,
-                height = sc(46),
-                text_font_size = 18,
-                min_font_size = 15,
-                enabled = (history_count > 0),
+        table.insert(
+            cards,
+            buildSettingCard(deps, content_w, {
+                title = "最近搜尋紀錄",
+                desc = (history_count > 0)
+                        and string.format("目前保留 %d 筆搜尋紀錄", history_count)
+                    or "目前沒有搜尋紀錄",
+                button_text = (history_count > 0) and string.format("清除 (%d)", history_count) or "無紀錄",
                 show_parent = self,
                 callback = function()
+                    if history_count <= 0 then
+                        deps.UIManager:show(deps.InfoMessage:new {
+                            text = "目前沒有搜尋紀錄。",
+                            timeout = 2,
+                        })
+                        return
+                    end
                     Settings:clearSearchHistory()
                     self:changed()
                     deps.UIManager:show(deps.InfoMessage:new {
@@ -517,18 +509,66 @@ local function buildSettingsViewClass(deps)
                         timeout = 2,
                     })
                 end,
-            }),
-            deps.VerticalSpan:new { width = sc(12) },
-        }
+            })
+        )
+
+        local function getCardHeight(card)
+            local sz = card and card.getSize and card:getSize()
+            return (sz and tonumber(sz.h)) or sc(88)
+        end
+
+        local total_h = 0
+        for i, card in ipairs(cards) do
+            total_h = total_h + getCardHeight(card) + ((i > 1) and card_gap or 0)
+        end
+
+        local header_used = header_block:getSize().h + sc(10)
+        local full_body_h = math.max(sc(180), sh - header_used - sc(12))
+        local paged
+        local footer = nil
+        if total_h <= full_body_h then
+            paged = { items = cards, page = 1, total_pages = 1 }
+        else
+            local footer_h = UIKit.measureFooterHeight(deps, content_w)
+            local paged_body_h = math.max(sc(160), sh - header_used - footer_h - sc(8))
+            paged = UIKit.paginateByHeight(cards, self.page, paged_body_h, card_gap, getCardHeight)
+            footer = UIKit.createFooterPagination(deps, {
+                content_w = content_w,
+                page = paged.page,
+                total_pages = paged.total_pages,
+                show_parent = self,
+                on_prev = function()
+                    self:onPrevPage()
+                end,
+                on_next = function()
+                    self:onNextPage()
+                end,
+                on_jump_page = function(target)
+                    self.page = target
+                    self:refresh()
+                end,
+            })
+        end
+        self.page = paged.page
+        self.total_pages = paged.total_pages
+
+        local card_items = { align = "center" }
+        for i, card in ipairs(paged.items) do
+            if i > 1 then
+                table.insert(card_items, deps.VerticalSpan:new { width = card_gap })
+            end
+            table.insert(card_items, card)
+        end
+        local cards_col = deps.VerticalGroup:new(card_items)
 
         local main_col = deps.VerticalGroup:new {
             align = "center",
             header_block,
-            deps.VerticalSpan:new { width = sc(12) },
+            deps.VerticalSpan:new { width = sc(10) },
             cards_col,
         }
 
-        self[1] = UIKit.createFullScreenScaffold(deps, sw, sh, side_pad, main_col, bottom_area)
+        self[1] = UIKit.createFullScreenScaffold(deps, sw, sh, side_pad, main_col, footer)
     end
 
     return View
