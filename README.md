@@ -209,6 +209,8 @@ irm https://raw.githubusercontent.com/aminztw/koreader-tw/koreader-tw/product/sc
 
 本分支建立於 [KOReader](https://github.com/koreader/koreader) 與 [m-tky/koreader-tategumi](https://github.com/m-tky/koreader-tategumi) 的基礎之上，並持續追蹤上游更新。若遇到本分支專屬的問題，請回報至[本專案 Issues](https://github.com/aminztw/koreader-tw/issues)，避免打擾上游維護者。版本異動見[繁中更新紀錄](CHANGELOG.zh-TW.md)。
 
+**授權說明**：本專案與四支內建繁中子外掛程式碼皆採 **GNU AGPLv3** 授權（見 [`COPYING`](COPYING) 與各外掛目錄內 `LICENSE`）；OpenCC 轉換表採 Apache 2.0，字型、教育部辭典與各開放書源內容則依其原始授權（SIL OFL、OGDL-TW-1.0、CC BY-ND 3.0 TW 等）分開適用。
+
 ---
 
 <a id="english"></a>
@@ -225,3 +227,4 @@ irm https://raw.githubusercontent.com/aminztw/koreader-tw/koreader-tw/product/sc
 - **Color & B&W tuned**: Crisp pure black-and-white on monochrome e-ink; subtle Kaleido 3 color accents automatically enabled on color panels (toggleable back to B&W).
 - **Links**: [Latest stable](https://github.com/aminztw/koreader-tw/releases/latest) · [Development (nightly)](https://github.com/aminztw/koreader-tw/releases/tag/nightly) · [Install guide (zh-TW)](doc/INSTALL.md) · [Changelog (zh-TW)](CHANGELOG.zh-TW.md) · [Issues](https://github.com/aminztw/koreader-tw/issues)
 - **Upstream**: Core vertical rendering is tracked from [m-tky/koreader-tategumi](https://github.com/m-tky/koreader-tategumi) and [KOReader](https://github.com/koreader/koreader). Please file fork-specific issues here.
+- **License**: **GNU AGPLv3** for KOReader TW and all four bundled plugins ([`COPYING`](COPYING)); OpenCC data (Apache 2.0), fonts, MOE dictionaries, and catalog contents remain under their respective upstream licenses.
