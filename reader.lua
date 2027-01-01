@@ -61,10 +61,8 @@ if not lang_locale then
             and not G_reader_settings:readSetting("keyboard_layout_default") then
         G_reader_settings:saveSetting("keyboard_layout", "zh_TW_bopomofo")
     end
-    if not G_reader_settings:readSetting("cre_font") then
-        G_reader_settings:saveSetting("cre_font", "Noto Sans CJK TC")
-    end
 end
+require("apps/reader/modules/twdefaults").ensureFont(G_reader_settings, lang_locale)
 -- Allow quick switching to Arabic for testing RTL/UI mirroring
 if os.getenv("KO_RTL") then lang_locale = "ar" end
 local _ = require("gettext")
