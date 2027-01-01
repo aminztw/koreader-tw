@@ -189,6 +189,7 @@ local SOURCE_COLOR_HEX = {
     moj_law = "#2C5266",
     moex = "#C0392B",
     openmuseum = "#2E6F65",
+    tcmb = "#8C4A32",
     epubtw = "#9A5B1F",
     wikisource = "#16806E",
     gutenberg = "#5652A3",

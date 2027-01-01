@@ -11,6 +11,7 @@ Book.SOURCE_FOLDERS = {
     moj_law = "全國法規資料庫",
     moex = "考選部歷屆試題",
     openmuseum = "開放博物館",
+    tcmb = "國家文化記憶庫",
     cbeta = "CBETA佛典",
     scriptures = "宗教經典",
     epubtw = "寶島書庫",

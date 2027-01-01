@@ -9,10 +9,12 @@ local Moex = require("kaijuan.api.moex")
 local Cbeta = require("kaijuan.api.cbeta")
 local Scriptures = require("kaijuan.api.scriptures")
 local OpenMuseum = require("kaijuan.api.openmuseum")
+local Tcmb = require("kaijuan.api.tcmb")
 
 local BUILTIN_ORDER = {
     "datagov",
     "openmuseum",
+    "tcmb",
     "wikisource",
     "epubtw",
     "gutenberg",
@@ -32,6 +34,7 @@ local Sources = {
         moj_law = MojLaw,
         moex = Moex,
         openmuseum = OpenMuseum,
+        tcmb = Tcmb,
         cbeta = Cbeta,
         scriptures = Scriptures,
     },

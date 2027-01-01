@@ -75,6 +75,7 @@ function SearchDialog.executeSearch(query, on_open_book, on_browse_folder, opts)
         moj_law = true,
         moex = true,
         openmuseum = true,
+        tcmb = true,
         cbeta = true,
         scriptures = true,
     }

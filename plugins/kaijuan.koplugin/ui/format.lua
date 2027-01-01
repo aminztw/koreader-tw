@@ -74,6 +74,14 @@ Format.SOURCE_INFO = {
         download_tip = "資料來源：開放博物館（openmuseum.tw）。僅收錄符合開放授權門檻之主題展示，"
             .. "單件受授權限制展品已自動略過；含 NC 條款者僅供個人非商業閱讀。",
     },
+    tcmb = {
+        display_name = "國家文化記憶庫",
+        short_name = "文化記憶庫",
+        badge = "文化部開放資料 · 9 大主題",
+        summary = "全臺在地文史、民俗信仰與常民生活記憶（支援分頁合輯）",
+        download_tip = "資料來源：文化部國家文化記憶庫（tcmb.culture.tw）。僅收錄開放授權條目（OGDL-TW-1.0／CC 授權），"
+            .. "每頁提供單篇與合輯離線 HTML，篇內保留提供機關與原始網址；含 NC 條款者僅供個人非商業閱讀。",
+    },
     cbeta = {
         display_name = "CBETA 中華電子佛典",
         short_name = "CBETA",
