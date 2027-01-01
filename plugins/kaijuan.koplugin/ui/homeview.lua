@@ -441,6 +441,9 @@ local function buildHomeViewClass(deps)
     end
 
     function View:updateLocalIndexes()
+        -- 在啟動子程序前清除主程序與磁碟快取，取消更新也不會留下舊搜尋結果。
+        SearchDialog.clearCache()
+        require("kaijuan.api.epubtw").clearCache()
         return UIKit.runAsyncTask(deps, {
             message = "正在更新本地書庫索引…",
             require_online = true,

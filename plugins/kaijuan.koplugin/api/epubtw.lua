@@ -3,6 +3,8 @@ local Source = require("kaijuan.api.source")
 local OpdsSource = require("kaijuan.api.opds")
 local StringUtil = require("kaijuan.util.stringutil")
 local Cache = require("kaijuan.util.cache")
+local IndexStore = require("kaijuan.util.index_store")
+local JSON = require("json")
 
 local EpubTw = Source:extend {
     ID = "epubtw",
@@ -13,6 +15,9 @@ local EpubTw = Source:extend {
 
 local CACHE_TTL_SECONDS = 600
 local MAX_CRAWL_DEPTH = 2
+-- 搜尋在子程序執行，記憶體快取無法跨次搜尋保留；目錄很小且少異動，另存檔避免每次重爬
+local CATALOG_DISK_REL = "epubtw/catalog.json"
+local CATALOG_DISK_TTL_SECONDS = 6 * 3600
 
 local client = OpdsSource.new(EpubTw.ID, {
     name = EpubTw.NAME,
@@ -24,6 +29,31 @@ local catalog_cache = Cache.new(CACHE_TTL_SECONDS, 4)
 
 function EpubTw.clearCache()
     catalog_cache:clear()
+    os.remove(IndexStore.cachePath(CATALOG_DISK_REL))
+end
+
+local function loadCatalogFromDisk()
+    local body = IndexStore.readCachedText(CATALOG_DISK_REL)
+    if not body then
+        return nil
+    end
+    local ok, decoded = pcall(JSON.decode, body)
+    if not ok or type(decoded) ~= "table" or type(decoded.books) ~= "table" or #decoded.books == 0 then
+        return nil
+    end
+    local age = os.time() - (tonumber(decoded.saved_at) or 0)
+    -- 裝置時鐘倒退（age < 0）時不信任存檔
+    if age < 0 or age >= CATALOG_DISK_TTL_SECONDS then
+        return nil
+    end
+    return decoded.books
+end
+
+local function saveCatalogToDisk(books)
+    local ok, body = pcall(JSON.encode, { saved_at = os.time(), books = books })
+    if ok and type(body) == "string" then
+        IndexStore.writeCachedText(CATALOG_DISK_REL, body)
+    end
 end
 
 local function loadAllBooks()
@@ -32,9 +62,16 @@ local function loadAllBooks()
         return cached, nil
     end
 
+    local from_disk = loadCatalogFromDisk()
+    if from_disk then
+        catalog_cache:set("all", from_disk)
+        return from_disk, nil
+    end
+
     local collected = {}
     local seen_books = {}
     local visited = {}
+    local incomplete = false
 
     local function crawl(url, depth)
         if not url or visited[url] or depth > MAX_CRAWL_DEPTH then
@@ -44,6 +81,7 @@ local function loadAllBooks()
 
         local data, err = client:browse(url)
         if not data then
+            incomplete = true
             return err
         end
 
@@ -73,6 +111,10 @@ local function loadAllBooks()
     end
 
     catalog_cache:set("all", collected)
+    -- 只存完整爬取的結果，避免中途斷線的殘缺目錄被保留數小時
+    if not incomplete and #collected > 0 then
+        saveCatalogToDisk(collected)
+    end
     return collected, nil
 end
 

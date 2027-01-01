@@ -1,5 +1,6 @@
 -- 搜尋對話框與執行器：自動記錄最近搜尋、顯示等待提示並串接篩選與載入更多
 local StringUtil = require("kaijuan.util.stringutil")
+local Cache = require("kaijuan.util.cache")
 local MultiSearch = require("kaijuan.api.multisearch")
 local Sources = require("kaijuan.api.sources")
 local Settings = require("kaijuan.settings.settings")
@@ -7,6 +8,25 @@ local BrowserView = require("kaijuan.ui.browserview")
 local UIKit = require("kaijuan.ui.uikit")
 
 local SearchDialog = {}
+
+-- 搜尋在 Trapper 子程序執行，書源模組內的記憶體快取無法回到主程序，因此結果快取放在主程序這一層
+local RESULT_CACHE_TTL_SECONDS = 600
+local RESULT_CACHE_MAX_ENTRIES = 8
+local result_cache = Cache.new(RESULT_CACHE_TTL_SECONDS, RESULT_CACHE_MAX_ENTRIES)
+
+function SearchDialog.clearCache()
+    result_cache:clear()
+end
+
+-- 快取鍵涵蓋所有會改變結果的條件：關鍵字、啟用書源、繁簡雙向擴展、繁簡偏好
+function SearchDialog.cacheKey(query, enabled)
+    return table.concat({
+        query,
+        table.concat(enabled, ","),
+        Settings:getExpandZhSearch() and "1" or "0",
+        Settings:getScript(),
+    }, "\31")
+end
 
 -- 執行多書源搜尋並開啟卡片式結果頁
 function SearchDialog.executeSearch(query, on_open_book, on_browse_folder, opts)
@@ -70,6 +90,26 @@ function SearchDialog.executeSearch(query, on_open_book, on_browse_folder, opts)
         })
     end
 
+    local function showResults(result)
+        return BrowserView.showSearchResults("搜尋：" .. trimmed, result, on_open_book, browse_folder_fn, load_more_fn, {
+            on_downloaded = opts.on_downloaded,
+            on_new_search = function()
+                SearchDialog.show(on_open_book, on_browse_folder, {
+                    initial_query = trimmed,
+                    on_history_changed = opts.on_history_changed,
+                    on_downloaded = opts.on_downloaded,
+                })
+            end,
+        })
+    end
+
+    -- 命中快取時直接顯示，不需連網也不必等待
+    local cache_key = SearchDialog.cacheKey(trimmed, enabled)
+    local cached = result_cache:get(cache_key)
+    if cached then
+        return showResults(cached)
+    end
+
     local offline_only_sources = {
         datagov = true,
         moj_law = true,
@@ -101,23 +141,11 @@ function SearchDialog.executeSearch(query, on_open_book, on_browse_folder, opts)
                 })
                 return nil
             end
-            return BrowserView.showSearchResults(
-                "搜尋：" .. trimmed,
-                result,
-                on_open_book,
-                browse_folder_fn,
-                load_more_fn,
-                {
-                    on_downloaded = opts.on_downloaded,
-                    on_new_search = function()
-                        SearchDialog.show(on_open_book, on_browse_folder, {
-                            initial_query = trimmed,
-                            on_history_changed = opts.on_history_changed,
-                            on_downloaded = opts.on_downloaded,
-                        })
-                    end,
-                }
-            )
+            -- 有書源失敗的結果不快取，避免暫時性錯誤被保留
+            if type(result) == "table" and #(result.errors or {}) == 0 then
+                result_cache:set(cache_key, result)
+            end
+            return showResults(result)
         end,
     })
 end

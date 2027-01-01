@@ -2,6 +2,12 @@
 
 繁體中文版依版號由新到舊排列。日期以台灣時間為準，正式版採用 GitHub 發布日期，僅有 Git 標籤的版本採用標籤日期。[下載最新正式版](https://github.com/aminztw/koreader-tw/releases/latest)。
 
+## 未發行（開發版）
+
+- 同步內建外掛 `pocketdictionary.koplugin` 至 `v1.5.10`：修正官方辭典分頁底部裁切與卡片高度，讓第一頁穩定顯示 5 本辭典，補強教育部台語／客語辭典的 CJK Ext-B 罕字 fallback，並加深已安裝辭典卡片框線。
+- 同步內建外掛 `tcfontman.koplugin` 至 `v1.2.7`：新增外掛本體原子 OTA 更新、SHA-256 與 Lua 語法驗證；完成後仍保留原外掛並要求重新啟動 KOReader。
+- 同步內建外掛 `kaijuan.koplugin` 至 `v1.8.1`：新增宗教經典書庫、國家文化記憶庫與外掛本體原子 OTA 更新；相同搜尋 10 分鐘內重複使用結果，完整寶島書庫目錄快取 6 小時；更新本地索引會清除兩種快取。索引 workflow 會保留成功產出的書源、阻擋筆數驟減超過 10% 的縮水索引，且不再因只有 `generated_at` 變動而建立空提交。
+
 ## v2026.12.31-zh_TW（2026-12-31）
 
 - 修復 `crengine` CJK 多字 OpenType 簡轉繁連寫群組切分問題（`base` 升級至 `02697002`／`crengine` `f5ff812f`）：修正 `BailuKai-TW`、`FanWunMing-TW`、`FanWunHak-TW`、`888LXGW` 等多字詞轉換字型在直排與橫排下的字元重疊與間距異常。
