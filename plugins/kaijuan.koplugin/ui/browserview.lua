@@ -23,7 +23,7 @@ local function recordLastShelf(source, url, title, on_shelves_changed)
     end
 end
 
-function BrowserView.openBookWithChapters(deps, book, source, on_open_book, refresh_cb, download_direct)
+function BrowserView.openBookWithMediaWikiChoices(deps, book, source, on_open_book, refresh_cb, download_direct)
     local fallback = function()
         if download_direct then
             BookDialog.downloadBook(book, on_open_book, refresh_cb)
@@ -34,73 +34,102 @@ function BrowserView.openBookWithChapters(deps, book, source, on_open_book, refr
     if
         not (
             book
-            and book.wiki_site == "wikibooks"
             and not book.is_chapter
             and source
-            and type(source.fetchSubpages) == "function"
+            and (
+                type(source.fetchPageStructure) == "function"
+                or (book.wiki_site == "wikibooks" and type(source.fetchSubpages) == "function")
+            )
         )
     then
         fallback()
         return
     end
     UIKit.runAsyncTask(deps, {
-        message = "正在檢查《" .. (book.page_title or book.display_title or "教科書") .. "》章節清單…",
+        message = "正在檢查《" .. (book.page_title or book.display_title or "維基頁面") .. "》內容結構…",
         require_online = true,
         work = function()
-            return source.fetchSubpages("wikibooks", book.page_title)
+            if book.wiki_site == "wikibooks" and type(source.fetchSubpages) == "function" then
+                local chapters, err = source.fetchSubpages("wikibooks", book.page_title)
+                return (chapters and #chapters > 0) and { kind = "collection", entries = chapters } or nil, err
+            end
+            return source.fetchPageStructure(book.wiki_site or "wikisource", book.page_title)
         end,
-        on_done = function(completed, chapters)
+        on_done = function(completed, structure)
             if not completed then
                 return
             end
-            if not chapters or #chapters == 0 then
+            if
+                not structure
+                or (structure.kind ~= "collection" and structure.kind ~= "versions")
+                or type(structure.entries) ~= "table"
+                or #structure.entries == 0
+            then
                 fallback()
                 return
             end
-            local ch_dialog
-            local buttons = {
-                {
-                    {
-                        text = "主頁：" .. tostring(book.page_title or book.display_title),
-                        callback = function()
-                            deps.UIManager:close(ch_dialog)
-                            fallback()
-                        end,
-                    },
-                },
-            }
-            for __, ch in ipairs(chapters) do
-                local chosen = ch
-                table.insert(buttons, {
-                    {
-                        text = "章節：" .. tostring(chosen.display_title or chosen.page_title),
-                        callback = function()
-                            deps.UIManager:close(ch_dialog)
-                            if download_direct then
-                                BookDialog.downloadBook(chosen, on_open_book, refresh_cb)
-                            else
-                                BookDialog.show(chosen, on_open_book, refresh_cb)
-                            end
-                        end,
-                    },
-                })
-            end
-            table.insert(buttons, {
-                {
-                    text = "取消",
-                    callback = function()
-                        deps.UIManager:close(ch_dialog)
-                    end,
-                },
-            })
-            ch_dialog = deps.ButtonDialog:new {
-                title = "選擇要閱讀或下載的章節",
+            local choice_dialog
+            local choice_label = structure.kind == "versions" and "選擇版本" or "逐篇瀏覽"
+            choice_dialog = deps.ButtonDialog:new {
+                title = (structure.kind == "versions" and "此頁包含多個版本" or "此頁是分篇目錄"),
                 title_align = "left",
-                buttons = buttons,
+                buttons = {
+                    {
+                        {
+                            text = string.format("%s（%d）", choice_label, #structure.entries),
+                            callback = function()
+                                deps.UIManager:close(choice_dialog)
+                                BrowserView.showSearchResults(
+                                    tostring(book.display_title or book.page_title) .. " · " .. choice_label,
+                                    {
+                                        books = structure.entries,
+                                        folders = {},
+                                        errors = {},
+                                        next_pages = {},
+                                    },
+                                    on_open_book,
+                                    nil,
+                                    nil,
+                                    { on_downloaded = refresh_cb }
+                                )
+                            end,
+                        },
+                    },
+                    {
+                        {
+                            text = download_direct and "仍下載整頁" or "仍查看整頁",
+                            callback = function()
+                                deps.UIManager:close(choice_dialog)
+                                fallback()
+                            end,
+                        },
+                    },
+                    {
+                        {
+                            text = "取消",
+                            callback = function()
+                                deps.UIManager:close(choice_dialog)
+                            end,
+                        },
+                    },
+                },
             }
-            deps.UIManager:show(ch_dialog)
+            deps.UIManager:show(choice_dialog)
         end,
     })
+end
+
+BrowserView.openBookWithChapters = BrowserView.openBookWithMediaWikiChoices
+
+local function canChooseMediaWikiEntries(book, source)
+    return book
+        and book.wiki_site
+        and not book.is_chapter
+        and source
+        and (
+            type(source.fetchPageStructure) == "function"
+            or (book.wiki_site == "wikibooks" and type(source.fetchSubpages) == "function")
+        )
 end
 
 -- 純資料輔助：依關鍵字本地過濾書架目錄與書目（支援繁簡雙向，不發網路請求）
@@ -753,12 +782,16 @@ local function buildResultsViewClass(deps)
                         local src = book and book.source and Sources.get(book.source)
                         if
                             book
-                            and book.wiki_site == "wikibooks"
-                            and not book.is_chapter
-                            and src
-                            and type(src.fetchSubpages) == "function"
+                            and canChooseMediaWikiEntries(book, src)
                         then
-                            BrowserView.openBookWithChapters(deps, book, src, self.on_open_book, refresh_cb, false)
+                            BrowserView.openBookWithMediaWikiChoices(
+                                deps,
+                                book,
+                                src,
+                                self.on_open_book,
+                                refresh_cb,
+                                false
+                            )
                         else
                             BookDialog.show(book, self.on_open_book, refresh_cb)
                         end
@@ -766,12 +799,16 @@ local function buildResultsViewClass(deps)
                         local src = book and book.source and Sources.get(book.source)
                         if
                             book
-                            and book.wiki_site == "wikibooks"
-                            and not book.is_chapter
-                            and src
-                            and type(src.fetchSubpages) == "function"
+                            and canChooseMediaWikiEntries(book, src)
                         then
-                            BrowserView.openBookWithChapters(deps, book, src, self.on_open_book, refresh_cb, true)
+                            BrowserView.openBookWithMediaWikiChoices(
+                                deps,
+                                book,
+                                src,
+                                self.on_open_book,
+                                refresh_cb,
+                                true
+                            )
                         else
                             BookDialog.downloadBook(book, self.on_open_book, refresh_cb)
                         end
@@ -1836,12 +1873,16 @@ local function buildShelfViewClass(deps)
                         local src = book and book.source and Sources.get(book.source)
                         if
                             book
-                            and book.wiki_site == "wikibooks"
-                            and not book.is_chapter
-                            and src
-                            and type(src.fetchSubpages) == "function"
+                            and canChooseMediaWikiEntries(book, src)
                         then
-                            BrowserView.openBookWithChapters(deps, book, src, self.on_open_book, refresh_cb, false)
+                            BrowserView.openBookWithMediaWikiChoices(
+                                deps,
+                                book,
+                                src,
+                                self.on_open_book,
+                                refresh_cb,
+                                false
+                            )
                         else
                             BookDialog.show(book, self.on_open_book, refresh_cb)
                         end
@@ -1849,12 +1890,16 @@ local function buildShelfViewClass(deps)
                         local src = book and book.source and Sources.get(book.source)
                         if
                             book
-                            and book.wiki_site == "wikibooks"
-                            and not book.is_chapter
-                            and src
-                            and type(src.fetchSubpages) == "function"
+                            and canChooseMediaWikiEntries(book, src)
                         then
-                            BrowserView.openBookWithChapters(deps, book, src, self.on_open_book, refresh_cb, true)
+                            BrowserView.openBookWithMediaWikiChoices(
+                                deps,
+                                book,
+                                src,
+                                self.on_open_book,
+                                refresh_cb,
+                                true
+                            )
                         else
                             BookDialog.downloadBook(book, self.on_open_book, refresh_cb)
                         end

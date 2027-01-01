@@ -7,6 +7,8 @@ local StringUtil = require("kaijuan.util.stringutil")
 local Settings = require("kaijuan.settings.settings")
 local Cache = require("kaijuan.util.cache")
 local Updater = require("kaijuan.util.updater")
+local IndexStore = require("kaijuan.util.index_store")
+local bit = require("bit")
 
 local Wikisource = Source:extend {
     ID = "wikisource",
@@ -25,6 +27,7 @@ local SEARCH_TIMEOUT = 20
 local CROSS_SITE_TIMEOUT = 8
 local PREFIX_SEARCH_LIMIT = 50
 local CATEGORY_CACHE_TTL = 300
+local STRUCTURE_CACHE_TTL = 24 * 3600
 
 Wikisource.CC_LICENSE_LABEL = "CC BY-SA 4.0（創用 CC 姓名標示-相同方式分享 4.0 國際）"
 Wikisource.WIKI_NOISE_CSS = table.concat({
@@ -309,6 +312,7 @@ for __, site in ipairs(Wikisource.WIKIMEDIA_SITES) do
 end
 
 local category_cache = Cache.new(CATEGORY_CACHE_TTL, 32)
+local structure_cache = Cache.new(STRUCTURE_CACHE_TTL, 24)
 local cached_ua = nil
 
 function Wikisource.getSite(site_id)
@@ -335,6 +339,7 @@ end
 
 function Wikisource.clearCache()
     category_cache:clear()
+    structure_cache:clear()
     cached_ua = nil
 end
 
@@ -639,6 +644,19 @@ function Wikisource.buildParseUrl(page_title, site_id)
     return siteApiBase(site.id) .. "?" .. table.concat(params, "&")
 end
 
+function Wikisource.buildStructureUrl(page_title, site_id)
+    local site = Wikisource.getSite(site_id)
+    local params = {
+        "action=parse",
+        "page=" .. StringUtil.urlEncode(page_title),
+        "prop=wikitext|sections",
+        "redirects=1",
+        "format=json",
+        "utf8=1",
+    }
+    return siteApiBase(site.id) .. "?" .. table.concat(params, "&")
+end
+
 function Wikisource.buildPrefixSearchUrl(page_title, site_id)
     local site = Wikisource.getSite(site_id)
     local params = {
@@ -921,6 +939,192 @@ function Wikisource.parsePrefixSearchResults(body, parent_title, site_id)
         end
     end
     return chapters, nil
+end
+
+local function collectionTarget(raw_target, parent_title)
+    local target = StringUtil.trim(raw_target or "")
+    target = target:gsub("^:", "")
+    if target == "" or target:sub(1, 1) == "#" then
+        return nil
+    end
+    if target:sub(1, 1) == "/" then
+        target = tostring(parent_title or "") .. target
+    end
+    local lower = target:lower()
+    for __, namespace in ipairs({
+        "category:",
+        "file:",
+        "image:",
+        "template:",
+        "help:",
+        "portal:",
+        "wikisource:",
+        "author:",
+        "作者:",
+        "維基文庫:",
+    }) do
+        if lower:sub(1, #namespace) == namespace then
+            return nil
+        end
+    end
+    return target
+end
+
+local function parseCollectionLine(line, parent_title)
+    local links = {}
+    local search_at = 1
+    while true do
+        local link_start, link_end, raw = line:find("%[%[(.-)%]%]", search_at)
+        if not link_start then
+            break
+        end
+        local target, label = raw:match("^([^|]+)|?(.*)$")
+        local clean_target = collectionTarget(target, parent_title)
+        if clean_target then
+            links[#links + 1] = {
+                target = clean_target,
+                label = StringUtil.trim(label or ""),
+            }
+        end
+        search_at = link_end + 1
+    end
+    return links
+end
+
+function Wikisource.parsePageStructure(body, page_title, site_id)
+    local site = Wikisource.getSite(site_id or "wikisource")
+    local ok, data = pcall(JSON.decode, body)
+    local wikitext = ok
+        and type(data) == "table"
+        and type(data.parse) == "table"
+        and type(data.parse.wikitext) == "table"
+        and data.parse.wikitext["*"]
+    if type(wikitext) ~= "string" then
+        return nil, "無法解析維基頁面結構"
+    end
+
+    local entries = {}
+    local seen = {}
+    local list_lines = 0
+    local meaningful_lines = 0
+    local subpage_entries = 0
+    local section = ""
+
+    for line in wikitext:gmatch("[^\r\n]+") do
+        local trimmed = StringUtil.trim(line)
+        local heading = trimmed:match("^=+%s*(.-)%s*=+$")
+        if heading and heading ~= "" then
+            section = StringUtil.stripTags(heading):gsub("%[%[", ""):gsub("%]%]", "")
+        elseif
+            trimmed ~= ""
+            and trimmed:sub(1, 1) ~= "|"
+            and trimmed:sub(1, 1) ~= "}"
+            and trimmed:sub(1, 2) ~= "{{"
+            and trimmed:sub(1, 2) ~= "{|"
+        then
+            local is_list = trimmed:match("^[%*#;:]+") ~= nil
+            meaningful_lines = meaningful_lines + 1
+            local links = is_list and parseCollectionLine(trimmed, page_title) or {}
+            if #links > 0 then
+                list_lines = list_lines + 1
+                -- 實際內容通常是行末最後一個 wikilink；前面可能先連作者或版本。
+                local item = links[#links]
+                local target_without_fragment = item.target:match("^(.-)#") or item.target
+                if not seen[item.target] and target_without_fragment ~= tostring(page_title or "") then
+                    seen[item.target] = true
+                    if target_without_fragment:sub(1, #(page_title or "") + 1) == tostring(page_title or "") .. "/" then
+                        subpage_entries = subpage_entries + 1
+                    end
+                    local label = item.label
+                    if label == "" then
+                        label = item.target:match("([^/#]+)#?[^/]*$") or item.target
+                    end
+                    local description = tostring(page_title)
+                    if section ~= "" then
+                        description = section .. " · " .. description
+                    end
+                    local id = site.id .. "_collection_" .. tostring(#entries + 1)
+                    entries[#entries + 1] = makeWikiBook(site, {
+                        id = id,
+                        page_title = item.target,
+                        display_title = label,
+                        description = description,
+                        authors = site.name,
+                        is_chapter = true,
+                    }, id)
+                end
+            end
+        end
+    end
+
+    local edition_export = wikitext:match("edition%s*=%s*yes") ~= nil
+    local has_collection_header = wikitext:find("Collection header", 1, true) ~= nil
+        or wikitext:find("album header", 1, true) ~= nil
+    local has_versions_header = wikitext:find("{{versions", 1, true) ~= nil
+    local density = list_lines / math.max(meaningful_lines, 1)
+    local is_collection = #entries >= 8
+        and ((has_collection_header and not edition_export) or density >= 0.80 or subpage_entries >= 8)
+
+    if edition_export then
+        return { kind = "book", entries = {} }, nil
+    end
+    if has_versions_header and #entries >= 2 then
+        return { kind = "versions", entries = entries }, nil
+    end
+    if is_collection then
+        return { kind = "collection", entries = entries }, nil
+    end
+    return { kind = "book", entries = {} }, nil
+end
+
+function Wikisource.fetchPageStructure(site_id, page_title)
+    site_id = site_id or "wikisource"
+    local key = site_id .. "\n" .. tostring(page_title or "")
+    local cached = structure_cache:get(key)
+    if cached then
+        return cached, nil
+    end
+    local hash = 5381
+    for byte in key:gmatch(".") do
+        hash = bit.bxor(bit.lshift(hash, 5) + hash, byte:byte())
+    end
+    local cache_rel = string.format("wikisource_structure/%08x.json", bit.band(hash, 0x7fffffff))
+    local disk_body = IndexStore.readCachedText(cache_rel)
+    if disk_body then
+        local disk_ok, disk_data = pcall(JSON.decode, disk_body)
+        local age = disk_ok and os.time() - (tonumber(disk_data.saved_at) or 0)
+        if
+            disk_ok
+            and type(disk_data) == "table"
+            and disk_data.site_id == site_id
+            and disk_data.page_title == tostring(page_title)
+            and type(disk_data.structure) == "table"
+            and age and age >= 0
+            and age < STRUCTURE_CACHE_TTL
+        then
+            structure_cache:set(key, disk_data.structure)
+            return disk_data.structure, nil
+        end
+    end
+    local url = Wikisource.buildStructureUrl(page_title, site_id)
+    local body, err, status = Http.getBody(url, wikiHttpOpts(PARSE_TIMEOUT))
+    if not body or (status and status >= 400) then
+        return nil, err or string.format("無法分析頁面結構（HTTP %s）", tostring(status))
+    end
+    local structure, parse_err = Wikisource.parsePageStructure(body, page_title, site_id)
+    if structure then
+        structure_cache:set(key, structure)
+        local save_ok, save_body = pcall(JSON.encode, {
+            saved_at = os.time(),
+            site_id = site_id,
+            page_title = tostring(page_title),
+            structure = structure,
+        })
+        if save_ok and type(save_body) == "string" then
+            IndexStore.writeCachedText(cache_rel, save_body)
+        end
+    end
+    return structure, parse_err
 end
 
 function Wikisource.fetchSubpages(site_id, page_title)
