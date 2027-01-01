@@ -491,6 +491,38 @@ local function buildHomeViewClass(deps)
         })
     end
 
+    function View:installPluginUpdate(info)
+        return UIKit.runAsyncTask(deps, {
+            message = string.format("正在下載並驗證開卷文獻庫 v%s…", tostring(info.version or "")),
+            require_online = true,
+            work = function()
+                return Updater.installUpdate(info)
+            end,
+            on_done = function(completed, ok, res)
+                if not completed then
+                    return
+                end
+                if not ok then
+                    local reason = tostring(res or "unknown")
+                    deps.UIManager:show(deps.InfoMessage:new {
+                        text = string.format(
+                            "自動更新失敗：%s\n\n原外掛檔案未受影響。您也可以手動下載更新：\n%s",
+                            reason,
+                            Updater.RELEASES_URL
+                        ),
+                    })
+                    return
+                end
+                deps.UIManager:show(deps.InfoMessage:new {
+                    text = string.format(
+                        "已成功更新至開卷文獻庫 v%s！\n\n請重新啟動 KOReader 以載入新版本。\n（個人設定、最近下載與書庫索引皆已保留）",
+                        tostring((type(res) == "table" and res.version) or info.version or "")
+                    ),
+                })
+            end,
+        })
+    end
+
     function View:checkForUpdate()
         return UIKit.runAsyncTask(deps, {
             message = "正在檢查開卷文獻庫最新版本…",
@@ -526,6 +558,23 @@ local function buildHomeViewClass(deps)
                         lines,
                         string.format("\n安裝包大小：約 %d KB", math.ceil(info.zip_size_bytes / 1024))
                     )
+                end
+                local can_ota = deps.ConfirmBox ~= nil
+                    and info.zip_url_safe == true
+                    and type(info.zip_sha256) == "string"
+                    and #info.zip_sha256 == 64
+                    and Updater.canSelfUpdate()
+                if can_ota then
+                    table.insert(lines, "\n是否立即下載並自動更新？（完成後需重啟 KOReader）")
+                    deps.UIManager:show(deps.ConfirmBox:new {
+                        text = table.concat(lines, ""),
+                        ok_text = "立即更新",
+                        cancel_text = "稍後再說",
+                        ok_callback = function()
+                            self:installPluginUpdate(info)
+                        end,
+                    })
+                    return
                 end
                 table.insert(lines, "\n請至以下頁面下載更新：\n" .. Updater.RELEASES_URL)
                 deps.UIManager:show(deps.InfoMessage:new {
