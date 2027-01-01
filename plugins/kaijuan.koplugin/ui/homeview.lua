@@ -450,6 +450,7 @@ local function buildHomeViewClass(deps)
                 local Moex = require("kaijuan.api.moex")
                 local OpenMuseum = require("kaijuan.api.openmuseum")
                 local Cbeta = require("kaijuan.api.cbeta")
+                local Scriptures = require("kaijuan.api.scriptures")
                 local lines = {}
                 local ok_cnt = 0
                 for __, job in ipairs({
@@ -459,6 +460,7 @@ local function buildHomeViewClass(deps)
                     { name = "考選部歷屆試題", fn = Moex.updateLocalIndex },
                     { name = "開放博物館", fn = OpenMuseum.updateLocalIndex },
                     { name = "CBETA 佛典", fn = Cbeta.updateLocalIndex },
+                    { name = "宗教經典書庫", fn = Scriptures.updateLocalIndex },
                 }) do
                     local ok, meta, err = job.fn()
                     if ok and meta then

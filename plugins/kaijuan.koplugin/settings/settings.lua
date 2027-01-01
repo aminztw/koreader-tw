@@ -15,7 +15,7 @@ local DEFAULT_SOURCES = {
     "moj_law",
     "moex",
     "openmuseum",
-    "cbeta",
+    "scriptures",
 }
 -- v1.6.0（加入開放博物館）之前已存在的內建書源清單，用於升級時自動啟用新增書源
 local LEGACY_KNOWN_SOURCES = {

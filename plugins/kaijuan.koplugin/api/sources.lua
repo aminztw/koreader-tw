@@ -7,6 +7,7 @@ local DataGov = require("kaijuan.api.datagov")
 local MojLaw = require("kaijuan.api.moj_law")
 local Moex = require("kaijuan.api.moex")
 local Cbeta = require("kaijuan.api.cbeta")
+local Scriptures = require("kaijuan.api.scriptures")
 local OpenMuseum = require("kaijuan.api.openmuseum")
 
 local BUILTIN_ORDER = {
@@ -18,7 +19,7 @@ local BUILTIN_ORDER = {
     "archive",
     "moj_law",
     "moex",
-    "cbeta",
+    "scriptures",
 }
 
 local Sources = {
@@ -32,6 +33,7 @@ local Sources = {
         moex = Moex,
         openmuseum = OpenMuseum,
         cbeta = Cbeta,
+        scriptures = Scriptures,
     },
     dynamic = {},
     dynamic_order = {},

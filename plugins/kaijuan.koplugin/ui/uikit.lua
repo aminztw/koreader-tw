@@ -194,6 +194,7 @@ local SOURCE_COLOR_HEX = {
     gutenberg = "#5652A3",
     archive = "#6E4C9E",
     cbeta = "#A3681C",
+    scriptures = "#7B4B6A",
     _default = "#4A6572",
 }
 

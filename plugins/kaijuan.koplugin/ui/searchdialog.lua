@@ -76,6 +76,7 @@ function SearchDialog.executeSearch(query, on_open_book, on_browse_folder, opts)
         moex = true,
         openmuseum = true,
         cbeta = true,
+        scriptures = true,
     }
     local need_online = false
     for __, sid in ipairs(enabled) do

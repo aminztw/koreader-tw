@@ -1609,11 +1609,20 @@ local function buildShelfViewClass(deps)
         local has_filter = StringUtil.trim(self.filter_query or "") ~= ""
 
         local items = {}
-        for __, folder in ipairs(filtered.folders) do
-            table.insert(items, { kind = "folder", data = folder })
-        end
-        for __, book in ipairs(filtered.books) do
-            table.insert(items, { kind = "book", data = book })
+        if data.books_first == true then
+            for __, book in ipairs(filtered.books) do
+                table.insert(items, { kind = "book", data = book })
+            end
+            for __, folder in ipairs(filtered.folders) do
+                table.insert(items, { kind = "folder", data = folder })
+            end
+        else
+            for __, folder in ipairs(filtered.folders) do
+                table.insert(items, { kind = "folder", data = folder })
+            end
+            for __, book in ipairs(filtered.books) do
+                table.insert(items, { kind = "book", data = book })
+            end
         end
 
         local depth = #(self.stack or {})

@@ -12,6 +12,7 @@ Book.SOURCE_FOLDERS = {
     moex = "考選部歷屆試題",
     openmuseum = "開放博物館",
     cbeta = "CBETA佛典",
+    scriptures = "宗教經典",
     epubtw = "寶島書庫",
     wikisource = "維基文庫",
     gutenberg = "古騰堡中文書庫",
