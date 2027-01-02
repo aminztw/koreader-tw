@@ -4,6 +4,8 @@
 
 ## 未發行（開發版）
 
+- 新增 Kobo 原生教育部辭典注音支援：Kobo 專用 DictHTML 套件只為注音欄位指定 Noto Sans CJK TC；安裝時若 Kobo 尚無此字型，會嘗試從 KOReader 內建字型複製到 Kobo `fonts/`。字型缺少或複製失敗不會阻擋字典安裝，並會提示注音可能無法顯示。
+- 同步內建外掛 `pocketdictionary.koplugin` 至 `v1.5.11`：Kobo 原生注音字典套件採欄位限定字型樣式，安裝時非阻斷式準備 Noto Sans CJK TC；已於 Kobo 韌體 `4.46.23852` 驗證書內查詞與全螢幕字典均可顯示注音。
 - 調整繁中新閱讀設定：介面語言為繁中且未設定全域閱讀字型時，自動採用內建 `Noto Sans CJK TC`，不覆蓋使用者既有字型；來源只標示泛稱 `zh` 的 EPUB／HTML 會採用 `zh-TW` 排版規則，明確標示 `zh-Hans` 的簡體內容仍保留簡中規則。
 - 同步內建外掛 `pocketdictionary.koplugin` 至 `v1.5.10`：修正官方辭典分頁底部裁切與卡片高度，讓第一頁穩定顯示 5 本辭典，補強教育部台語／客語辭典的 CJK Ext-B 罕字 fallback，並加深已安裝辭典卡片框線。
 - 同步內建外掛 `tcfontman.koplugin` 至 `v1.2.8`：修復黑白電子紙安裝／更新按鈕圓角黑角，統一為淺灰底、黑框黑字，並改善篩選與分頁選中樣式。
