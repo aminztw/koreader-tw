@@ -96,7 +96,7 @@
 
 ## 五、讀完這本，下一座圖書館就在手邊
 
-想找下一本書，不用再打開電腦接線。從 `搜尋 → 開卷文獻庫` 連上 Wi-Fi，就能瀏覽 **10 大免費合法中文書源**：臺灣政府書庫（故宮展覽、古蹟導覽、臺北市出版品）、中研院**開放博物館**、**國家文化記憶庫**、全國法規資料庫、考選部歷屆試題、維基開放書庫、寶島書庫、古騰堡中文書庫、公開數位圖書館與**宗教經典書庫**（CBETA、道教、聖經與古蘭經）。
+想找下一本書，不用再打開電腦接線。從 `搜尋 → 開卷文獻庫` 連上 Wi-Fi，就能瀏覽多座免費合法中文書源：臺灣政府書庫（故宮展覽、古蹟導覽、臺北市出版品）、中研院**開放博物館**、**國家文化記憶庫**、全國法規資料庫、考選部歷屆試題、維基開放書庫、寶島書庫、古騰堡中文書庫、公開數位圖書館與**宗教經典書庫**（CBETA、道教、聖經與古蘭經），書源會持續擴充。
 
 - **繁簡雙向搜尋＋免打字分類快篩**：查 `紅樓夢` 或 `红楼梦` 都會同時比對去重，已下載書目自動標記 `✓ 已下載`。
 - **同關鍵字快速重搜**：10 分鐘內重複同一搜尋會直接使用結果，書源、繁簡設定變更或點「更新本地索引」後會重新查詢。
@@ -106,7 +106,7 @@
 
 | <img src="doc/screenshots/zh-tw-kaijuan-browse.png" width="220" alt="開卷文獻庫逛書架彩色頁面" /> | <img src="doc/screenshots/zh-tw-kaijuan-openmuseum.png" width="220" alt="開放博物館主題展示與快篩" /> | <img src="doc/screenshots/zh-tw-kaijuan-cover.png" width="220" alt="純 CSS 直排離線書封" /> |
 | :---: | :---: | :---: |
-| **逛書架**<br />10 大合法中文書源一頁直達 | **開放博物館**<br />中研院特展與免打字快篩 | **純 CSS 離線書封**<br />潔淨直排閱讀、清楚標示授權 |
+| **逛書架**<br />持續擴充的合法中文書源 | **開放博物館**<br />中研院特展與免打字快篩 | **純 CSS 離線書封**<br />潔淨直排閱讀、清楚標示授權 |
 
 ## 黑白極致銳利，彩機自動上色
 
@@ -159,7 +159,7 @@ irm https://raw.githubusercontent.com/aminztw/koreader-tw/koreader-tw/product/sc
 | [bopomofo.koplugin](https://github.com/aminztw/bopomofo.koplugin) | 離線大千注音鍵盤，支援繁簡切換與選字記憶 | 本分支已內建 |
 | [pocketdictionary.koplugin](https://github.com/aminztw/pocketdictionary.koplugin) | 離線教育部與多語辭典，支援直排模式與原生書櫃同步 | 已內建；獨立版支援外掛內更新 |
 | [tcfontman.koplugin](https://github.com/aminztw/tcfontman.koplugin) | 連 Wi-Fi 下載 18 款繁中、簡轉繁、注音與全字庫字型 | 本分支已內建 |
-| [kaijuan.koplugin](https://github.com/aminztw/kaijuan.koplugin) | 開卷文獻庫：10 大免費合法中文書源與私人 OPDS 書庫 | 本分支已內建 |
+| [kaijuan.koplugin](https://github.com/aminztw/kaijuan.koplugin) | 開卷文獻庫：持續擴充的免費合法中文書源與私人 OPDS 書庫 | 本分支已內建 |
 
 <a id="常見問題與回報"></a>
 ## 常見疑問
@@ -225,7 +225,7 @@ irm https://raw.githubusercontent.com/aminztw/koreader-tw/koreader-tw/product/sc
   - [tcfontman.koplugin](https://github.com/aminztw/tcfontman.koplugin) — Wi-Fi catalog of **18 free open-source fonts** (including live S2T conversion fonts, GenRyuMin 2 TW, CNS 11643 TW-Sung/TW-Kai with Ext-B fallback packs, and Bopomofo kids fonts).
   - [pocketdictionary.koplugin](https://github.com/aminztw/pocketdictionary.koplugin) — One-tap downloads of 4 official MOE dictionaries with **vertical lookup layout** on KOReader TW and native Kobo/BOOX/HyRead dictionary sync.
   - [bopomofo.koplugin](https://github.com/aminztw/bopomofo.koplugin) — Offline Daqian Bopomofo keyboard with instant Traditional/Simplified toggle and word memory.
-  - [kaijuan.koplugin](https://github.com/aminztw/kaijuan.koplugin) — 10 free legal Chinese catalogs (Taiwan Gov Library, Academia Sinica Open Museum, Taiwan Cultural Memory Bank, MOJ Laws, MOEX past exams, Wikimedia, epub.tw, Gutenberg, Internet Archive, and religious classics) with clean pure-CSS offline covers plus private OPDS support.
+  - [kaijuan.koplugin](https://github.com/aminztw/kaijuan.koplugin) — A growing collection of free legal Chinese catalogs (Taiwan Gov Library, Academia Sinica Open Museum, Taiwan Cultural Memory Bank, MOJ Laws, MOEX past exams, Wikimedia, epub.tw, Gutenberg, Internet Archive, and religious classics) with clean pure-CSS offline covers plus private OPDS support.
 - **Color & B&W tuned**: Crisp pure black-and-white on monochrome e-ink; subtle Kaleido 3 color accents automatically enabled on color panels (toggleable back to B&W).
 - **Links**: [Latest stable](https://github.com/aminztw/koreader-tw/releases/latest) · [Development (nightly)](https://github.com/aminztw/koreader-tw/releases/tag/nightly) · [Install guide (zh-TW)](doc/INSTALL.md) · [Changelog (zh-TW)](CHANGELOG.zh-TW.md) · [Issues](https://github.com/aminztw/koreader-tw/issues)
 - **Upstream**: Core vertical rendering is tracked from [m-tky/koreader-tategumi](https://github.com/m-tky/koreader-tategumi) and [KOReader](https://github.com/koreader/koreader). Please file fork-specific issues here.
