@@ -114,7 +114,7 @@ p { margin: 0; }
         }
         UIManager:show(readerui)
         fastforward_ui_events()
-        assert.is_false(readerui.typeset.vertical_auto_tcy)
+        assert.is_true(readerui.typeset.vertical_auto_tcy)
         local doc = readerui.document
         local function advance(before, after)
             local first = assert(find_word(doc, before)[1], before .. " was not rendered")
