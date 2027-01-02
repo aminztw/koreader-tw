@@ -359,13 +359,12 @@ function UIKit.createButton(deps, opts)
     local min_size = opts.min_font_size or 14
     local chosen_size = UIKit.fitButtonFontSize(deps, opts.text or "", opts.width, initial_size, min_size, bold, pad_h)
 
-    local btn_preselect = is_primary
+    local bb = deps.Blitbuffer
     local btn_bg = nil
-    local btn_border = opts.border_color or deps.Blitbuffer.COLOR_BLACK
+    local btn_border = opts.border_color or bb.COLOR_BLACK
     local btn_bsize = opts.bordersize or sc(1)
 
     if theme.is_color then
-        btn_preselect = false
         local tone = opts.tone
         if tone == "accent" then
             btn_bg = theme.accent_bg
@@ -392,6 +391,10 @@ function UIKit.createButton(deps, opts)
             btn_border = opts.border_color or theme.border
             btn_bsize = opts.bordersize or sc(1)
         end
+    elseif is_primary then
+        -- Fill the rounded frame directly: preselect inverts a rectangle.
+        btn_bg = bb.COLOR_LIGHT_GRAY
+        btn_bsize = opts.bordersize or sc(2)
     end
 
     local btn = deps.Button:new {
@@ -407,14 +410,14 @@ function UIKit.createButton(deps, opts)
         padding_v = pad_v,
         width = opts.width,
         height = opts.height,
-        preselect = btn_preselect,
+        preselect = false,
         allow_flash = false,
         enabled = (opts.enabled ~= false),
         show_parent = opts.show_parent,
         callback = opts.callback,
     }
     -- KOReader Button:init() overrides frame.color with background when background is set
-    if theme.is_color and btn and btn.frame and btn_border then
+    if btn and btn.frame and btn_border then
         btn.frame.color = btn_border
     end
     return btn
