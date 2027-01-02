@@ -42,7 +42,7 @@ end
 local ReaderTypesetTW = {}
 
 function ReaderTypesetTW.readSettings(typeset, config)
-    typeset.vertical_auto_tcy = config:nilOrTrue("vertical_auto_tcy")
+    typeset.vertical_auto_tcy = config:isTrue("vertical_auto_tcy")
     local saved_centered_punct = config:readSetting("vertical_centered_punct")
     if saved_centered_punct == nil then
         typeset.vertical_centered_punct_is_default = true
